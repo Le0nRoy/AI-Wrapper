@@ -36,6 +36,11 @@ class AcceptanceBoundaryTests(unittest.TestCase):
     def test_deployment_requires_separate_permission(self):
         self.assertIn("Do not deploy unless explicitly requested", WORKFLOW)
 
+    def test_runtime_edits_must_sync_to_committed_source(self):
+        self.assertIn("evolving mirror, not a final release", SKILL)
+        self.assertIn("under `~/.hermes`", SKILL)
+        self.assertIn("Do not run `chezmoi apply`", SKILL)
+
 
 if __name__ == "__main__":
     unittest.main()
