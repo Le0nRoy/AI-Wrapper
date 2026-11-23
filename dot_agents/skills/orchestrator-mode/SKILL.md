@@ -157,6 +157,10 @@ Read each report. Cross-reference. If a new question emerges from the
 reports, dispatch one more investigator. Otherwise synthesise in the
 chat turn and stop.
 
+Before relaying a subagent's "not covered" / "gap" / "missing" / "does
+not exist" claim, spot-check it against the artifact with one query or
+read, and say in the report what was checked.
+
 ## Verification defaults
 
 When the mission is "verify fix X" / "check rollout Y":
