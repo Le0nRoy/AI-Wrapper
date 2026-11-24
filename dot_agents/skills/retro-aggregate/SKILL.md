@@ -103,7 +103,9 @@ One table sorted by score:
 
 Then:
 
-- **Conflicts**, each with the options.
+- **Conflicts**, each with the options. When the user already stated
+  a rule on the point in this session, that rule is the default
+  option; do not recommend against it.
 - **Cannot verify**, with what is needed.
 - Ask for a decision per row id: approve / decline / modify / need
   details.
@@ -111,6 +113,11 @@ Then:
 For "need details", answer per row: what happened in the source
 session (quote the intervention), the current skill text if any, the
 proposed change, and a recommendation (approve, decline, or retarget).
+
+Write every change and problem in plain terms. Do not copy a term from
+a source session that the user would need context to decode (an
+internal nickname, "the auto check"): explain it, or ask the
+originating session what it means.
 
 ## 5. Apply (only approved rows)
 
@@ -124,14 +131,22 @@ proposed change, and a recommendation (approve, decline, or retarget).
   session, or to the session the user names. Include the problem, the
   exact change, and "branch from latest origin, wait for the user's
   approval before any write".
+- **One home per rule.** Before writing a rule, grep every target
+  skill for an existing copy. Give the rule one home and turn the other
+  copies into one-line pointers. Company skills never point to private
+  skills the team does not have.
 - **Subagent briefs.** One brief per skill / file set. Before
   dispatching, map **every** approved row id to a brief, and after
   dispatch check that each row id comes back as landed.
 - **Review.** Review subagent results against the user's exact
   wording. A subagent may read a rule more broadly than the user
   meant (e.g. turn a target rule into an approval exception).
+  Diff every hunk for changed facts: never alter a quoted real example
+  (test case, version, observed behaviour), and trace every new factual
+  claim to a source. Revert any claim with no source.
 - **Shared-repo hygiene.** No personal paths or memory-file
-  references. Follow the file's character set convention. Bump plugin
+  references. SKILL.md text stays product-neutral; product names and
+  product facts go to a REFERENCE.md next to it. Follow the file's character set convention. Bump plugin
   versions where installs depend on them.
 - **Blocked writes** (sandbox / permissions: the source repo is not
   writable or git cannot commit): with a writable `$AI_SHARED_DIR`,
