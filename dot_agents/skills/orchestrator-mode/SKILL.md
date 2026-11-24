@@ -81,8 +81,10 @@ registration). Prove the cheap path works before spending N runs on it.
 Put this in every subagent prompt that calls external services or APIs
 (log search, HTTP, gRPC, MCP tools): a call > 30 s is suspicious (log
 it), 60 s is the hard limit (set the tool's timeout). Two breaches on
-the same service → stop using it, check its auth / connectivity, report,
-and use other evidence. Never let a subagent sit on a hung call.
+the same service → stop using it, check its auth / connectivity (run
+the environment's sandbox / infra doctor skill if one exists), report,
+and use other evidence. Stop the step only when it cannot be done
+without that service's data. Never let a subagent sit on a hung call.
 
 ### Secrets and shared-store writes
 
@@ -110,6 +112,8 @@ The mission's output goes in the assistant's chat turn:
   orchestrator bookkeeping.
 - A downstream deliverable needs paste-ready formatting for an issue
   tracker field — still chat, user copies from there.
+- A skill the mission runs mandates its own output files (e.g. an
+  analysis report next to the results) — follow that skill.
 
 Do not write `reports/orchestrator-*.md`, `docs/plans/*.md`, or similar
 scratch files.
@@ -194,6 +198,9 @@ Decompose into tasks. Dispatch one implementer subagent
 (`general-purpose`) per task. Sequence tasks that touch the same file.
 
 Worktrees are the user's responsibility — do not create or tear down.
+Exception: throwaway worktrees for read-only comparisons (e.g. base vs
+branch A/B runs). Create them, use them, remove them afterwards, and
+report their paths.
 
 Testing, review, documentation: **use whatever the repo's own skills
 define**. Do not hardcode a chain here. If the repo has no test skill
@@ -237,8 +244,10 @@ remote state: `git fetch` first and read `origin/main` (`git show
 origin/main:<path>`, `git grep <pat> origin/main`), or the forge API.
 Put this in every such Explore prompt, and require the report to state
 the ref + SHA it read. If remote access fails (`git fetch` host-key
-error in the sandbox, forge 403, expired auth), the subagent stops and
-reports the failure — it never answers from the local checkout or local
+error in the sandbox, forge 403, expired auth), the subagent first
+retries over HTTPS with the forge CLI as credential helper, or reads
+through the forge API. Only if both fail does it stop and report the
+failure — it never answers from the local checkout or local
 refs, not even as a labelled fallback. The main thread relays the
 blocker to the user with the unblock step (e.g. `! git fetch origin`).
 
