@@ -750,7 +750,7 @@ Run setup with:
 
 Key skills:
 - `orchestrator-mode` — Delegated investigation, planning, and implementation
-- `retro-aggregate` — Merge saved retros across sessions into one decidable backlog and apply approved changes
+- `retro-aggregate` — Monthly pass over the retro fix ledger: review rows, decide, and apply approved changes
 - `session-retro` — Session analysis and saved retros
 - `skill-sync` — Keep installed skills in sync with their source repos
 - `caveman` — Concise responses without losing technical substance
