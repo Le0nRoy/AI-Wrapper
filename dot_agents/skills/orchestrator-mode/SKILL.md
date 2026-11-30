@@ -223,12 +223,6 @@ at the PR view; proactively present and run acceptance branch
 build/deployment verification (`make build-all && make bridge-up`, verify
 `/health` where applicable) prior to final merge to `main`.
 
-## Provider-agnostic memory
-
-Prefer `${HERMES_SECOND_BRAIN_DIR:-$HOME/.hermes/second-brain}` over
-provider-specific memory in every session when reading or persisting
-cross-session facts, decisions, and environment rules.
-
 ## Agent dispatch reference
 
 - `Explore` — read-only research, single or multi-file.

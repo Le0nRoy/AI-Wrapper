@@ -72,17 +72,14 @@ heading text anywhere in the file.
    in one line), sessions that raised it, severity H/M/L,
    score = count × weight (H=3, M=2, L=1).
 3. Choose the target with the `session-retro` rule: process rules go to
-   skills, personal or environment facts go to memory (preferring the
-   provider-agnostic `second-brain` at
-   `${HERMES_SECOND_BRAIN_DIR:-$HOME/.hermes/second-brain}` (`RULES.md`
-   / `INDEX.md`) over provider-specific `MEMORY.md` in every session).
-   Retarget a proposal when its retro picked memory for a process rule,
-   or provider-specific `MEMORY.md` for a shared environment/project fact.
+   skills, personal or environment facts go to memory (provider memory,
+   `MEMORY.md`). Retarget a proposal when its retro picked memory for a
+   process rule.
 
 ## 3. Verify status
 
-Grep each target SKILL.md / memory (checking `second-brain` first, then
-provider-specific `MEMORY.md`) for the proposed text. Status is
+Grep each target SKILL.md / memory (`MEMORY.md`) for the proposed
+text. Status is
 one of `open`, `partial` (e.g. in memory but not in the skill),
 `applied`, or `cannot verify`.
 
@@ -169,11 +166,9 @@ originating session what it means.
   longer applies, merge from the full copy by hand and show the result.
   Then move the patch dir to `skill-patches/applied/` and add the
   branch name to its README. Commit only when the user asks.
-- **Memory.** Persist approved memory proposals to the provider-agnostic
-  `second-brain` (`${HERMES_SECOND_BRAIN_DIR:-$HOME/.hermes/second-brain}`,
-  updating its `INDEX.md` and `log.md` per `RULES.md`) rather than
-  provider-specific `MEMORY.md`. When a rule moves into a skill, delete
-  or slim the memories that held it, and repoint links to them.
+- **Memory.** Persist approved memory proposals to provider memory
+  (`MEMORY.md`). When a rule moves into a skill, delete or slim the
+  memories that held it, and repoint links to them.
 
 Then hand off to `skill-sync` (commit / MR) when the user asks. Never
 commit, push, or open an MR without the user's explicit request.
