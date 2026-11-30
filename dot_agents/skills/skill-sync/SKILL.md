@@ -136,5 +136,6 @@ repo, full override in the company repo. Update the registry.
 
 ## Integration
 
-`session-retro` aggregate → apply open items to installed skills →
-`skill-sync` sync mode commits them to their source repos.
+`retro-aggregate` (periodic ledger pass) or a `session-retro` ledger
+hot-apply → edits land in installed skills → `skill-sync` sync mode
+commits them to their source repos.

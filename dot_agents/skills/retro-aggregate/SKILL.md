@@ -62,10 +62,13 @@ that have no retro: report them as "no retro yet"; never re-run a retro
 that already ran.
 
 Per proposal, apply `session-retro` Ledger step 1 (Count) and write the
-row `ID` back as the proposal's `ledger_id`. A proposal whose `status`
-is `applied` or `rejected` creates or matches its row with that ledger
-status (`applied` → verify in step 2) instead of counting as an open
-vote. Then apply Ledger step 4 (Stale) to the whole ledger.
+row `ID` back as the proposal's `ledger_id` (a single ID or a list of
+IDs; read both forms). A proposal whose `status` is `applied` or
+`rejected` creates or matches its row with that ledger status
+(`applied` → verify in step 2) instead of counting as an open vote.
+Older statuses: `skipped` and `deferred` count as a normal vote and the
+row stays `open`; `declined` maps like `rejected`. Then apply Ledger
+step 4 (Stale) to the whole ledger.
 
 ## 2. Verify
 

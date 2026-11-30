@@ -152,8 +152,11 @@ proposals:
     problem: <one line: the user intervention behind it>
     severity: H|M|L
     status: proposed   # proposed | applied | skipped | rejected
-    ledger_id: <ledger row ID>   # optional; absent in older files
-# aggregated: <YYYY-MM-DD>  -- added by retro-aggregate, never by this skill
+    ledger_id: <ledger row ID> | [<ID>, ...]   # optional; absent in older files
+    # a list when one proposal maps to several ledger rows
+# aggregated: <YYYY-MM-DD>  -- set by retro-aggregate only on retros it
+#   backfills into the ledger, never by this skill; retros counted here
+#   don't need it
 ---
 ```
 
@@ -190,7 +193,8 @@ it), then:
    it, bump `Count`, add its weight to `Score`, raise `Sev`, set
    `Last seen`; a `stale` row reopens. No match → new row (stable kebab
    `ID`, `Count` 1, `Score` = its weight). Write the `ID` as the
-   proposal's `ledger_id` in the saved report.
+   proposal's `ledger_id` in the saved report (a list of IDs when the
+   proposal maps to several rows).
 2. **Score applied rows.** When an `applied-installed` / `committed`
    row's change visibly helped this session (rule followed, problem
    avoided) or misled it (rule misfired, caused a correction), bump
@@ -200,7 +204,10 @@ it), then:
    each `ready` row, ask the user whether to hot-apply it to the
    installed skill now; never apply without a yes. First check the
    target for installed-vs-source drift with `skill-sync` status mode;
-   if any skill has drifted, propose a branch for the drifted skills
+   if `skill-sync` has no registry yet, diff the installed skill directly
+   against its source repo copy (default branch, or the branch it was
+   installed from) instead of starting onboarding mid-retro. If any skill
+   has drifted, propose a branch for the drifted skills
    (`skill-sync` sync mode) before applying. After applying set
    `applied-installed`; set `committed` once the change is in the
    source repo. A no-for-good sets `rejected`.
