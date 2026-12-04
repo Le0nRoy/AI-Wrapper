@@ -10,16 +10,35 @@ TEMPLATE = (SKILL_DIR / "templates" / "integration-acceptance.md").read_text()
 
 
 class AcceptanceBoundaryTests(unittest.TestCase):
-    def test_child_authorization_does_not_authorize_integration_merge(self):
-        self.assertIn("does not authorize merging the integration PR", SKILL)
+    def test_child_authorization_does_not_authorize_final_integration_merge(self):
+        self.assertIn("does not authorize merging the final integration PR", SKILL)
         self.assertIn("Child-merge authorization", WORKFLOW)
 
     def test_final_gate_requires_exact_merge_approval(self):
         self.assertIn("explicitly approves that exact merge", SKILL)
         self.assertIn("explicit approval to merge that exact integration PR", WORKFLOW)
 
-    def test_ready_state_produces_acceptance_handoff(self):
+    def test_final_acceptance_scoped_to_default_branch_target(self):
+        self.assertIn(
+            "Reserve final acceptance for the integration PR targeting the default branch",
+            SKILL,
+        )
+        self.assertIn("applies only to that final integration PR, not to every integration PR", SKILL)
+        self.assertIn("apply only to the integration PR targeting the default branch", WORKFLOW)
+        self.assertIn("not a separate gate for nested integration PRs", TEMPLATE)
+        self.assertIn(
+            "Classify integration merge gates by the PR's actual base and the owner's authorized scope",
+            SKILL,
+        )
+        self.assertNotIn("Treat the final integration PR as a separate acceptance gate", SKILL)
+
+    def test_final_handoff_stops_with_evidence_and_uses_template_as_format(self):
+        self.assertIn(
+            "stop and give the user the PR URL, exact head, verification results, unresolved risks",
+            WORKFLOW,
+        )
         self.assertIn("templates/integration-acceptance.md", SKILL)
+        self.assertIn("only as the format of the stop-and-handoff", SKILL)
         self.assertIn("ready for acceptance testing, not yet authorized to merge", TEMPLATE)
         self.assertIn("Exact head", TEMPLATE)
 
@@ -40,6 +59,50 @@ class AcceptanceBoundaryTests(unittest.TestCase):
         self.assertIn("evolving mirror, not a final release", SKILL)
         self.assertIn("under `~/.hermes`", SKILL)
         self.assertIn("Do not run `chezmoi apply`", SKILL)
+
+
+class DecompositionTests(unittest.TestCase):
+    def test_decompose_requires_explicit_approval(self):
+        self.assertIn("ask for explicit approval before adding `agent:decompose`", SKILL)
+        self.assertIn(
+            "Ask for explicit approval to add `agent:decompose`; completing the umbrella "
+            "does not imply permission to create Issues",
+            WORKFLOW,
+        )
+
+    def test_batch_authorization_does_not_auto_decompose(self):
+        for text in (SKILL, WORKFLOW):
+            self.assertNotIn("covers completing the umbrella, add `agent:decompose`", text)
+
+    def test_needs_decomposition_blocks_implementation(self):
+        self.assertIn("If research returns `SCOPE: NEEDS_DECOMPOSITION`, do not add `agent:implement`", SKILL)
+
+
+class RuntimeInstructionTests(unittest.TestCase):
+    def test_milestone_umbrella_precedes_dispatch(self):
+        self.assertIn("Establish a milestone umbrella", SKILL)
+        self.assertIn("before dispatching any Tortuga job", SKILL)
+
+    def test_loop_meta_scoped_to_review_commit(self):
+        self.assertIn("Scope every `AGENT_LOOP_META` result to the review's commit SHA", SKILL)
+
+    def test_ci_rerun_auth_failure_refreshes_credentials(self):
+        self.assertIn("For an authorized CI rerun that fails authentication or authorization", SKILL)
+        self.assertIn("retry once", SKILL)
+
+    def test_provider_quota_wait_is_not_an_approval_gate(self):
+        self.assertIn("On provider quota exhaustion, preserve work and keep monitoring", SKILL)
+
+    def test_batch_cursor_and_run_id_sorting(self):
+        self.assertIn("compact batch cursor", SKILL)
+        self.assertIn("sort by `created_at` and track the intended run ID", WORKFLOW)
+
+    def test_contract_matrix_fields(self):
+        for field in ("contract matrix", "allowed reads/writes", "required prevention boundary", "retained user action"):
+            self.assertIn(field, WORKFLOW)
+
+    def test_final_readback_requires_latest_head_ci_and_review(self):
+        self.assertIn("read back the remote branch/head and verify", WORKFLOW)
 
 
 if __name__ == "__main__":

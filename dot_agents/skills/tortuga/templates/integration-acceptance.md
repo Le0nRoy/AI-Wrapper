@@ -1,9 +1,12 @@
 # Integration acceptance handoff
 
+Use this only for the final integration PR targeting the default branch (or another final target the owner names). It formats the stop-and-handoff; it is not a separate gate for nested integration PRs.
+
 ## Scope
 
 - Umbrella: `OWNER/REPO#NUMBER`
-- Integration PR: `URL`
+- Final integration PR: `URL`
+- Base (final target): `DEFAULT_BRANCH OR OWNER-NAMED TARGET`
 - Exact head: `SHA`
 - Included child issues and PRs:
   - `#ISSUE` / `#PR` — `OUTCOME`
@@ -34,6 +37,6 @@ Expected result: `RESULT`
 
 ## Decision
 
-The integration PR is ready for acceptance testing, not yet authorized to merge.
+The final integration PR is ready for acceptance testing, not yet authorized to merge.
 
 After testing, explicitly approve or reject merging `URL` at head `SHA`.
