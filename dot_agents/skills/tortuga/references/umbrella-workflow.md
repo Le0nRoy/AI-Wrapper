@@ -266,7 +266,7 @@ Do not infer success from container lifetime alone. A live container proves acti
 
 ### Reconcile security residuals and usability before merging
 
-1. Maintain one owner-decision register across the milestone (`Resource -> protected default -> explicit override -> persistence -> mandatory invariants -> accepted residual`) and compare it against the current PR head, implementation notes and security documentation. Before retiring a feature, inventory its runtime mounts, settings, environment variables, installers (including mixed-purpose installers), hooks, documentation, tests, and host data. Treat an automated `APPROVED` signal as review evidence, not authority to waive a contradictory acceptance criterion.
+1. Maintain one owner-decision register (a small contract matrix built from the latest owner decisions) across the milestone (`Resource -> allowed reads/writes -> protected default -> explicit override -> persistence -> required prevention boundary -> mandatory invariants -> retained user action -> accepted residual`) and compare it against the current PR head, implementation notes and security documentation. Before retiring a feature, inventory its runtime mounts, settings, environment variables, installers (including mixed-purpose installers), hooks, documentation, tests, and host data. Treat an automated `APPROVED` signal as review evidence, not authority to waive a contradictory acceptance criterion.
 2. Trace effects before detection. For libraries that reopen files by path, inspect database sidecars and parent traversal as well as the main descriptor. A check after a query or write can report an escape after damage occurred. Require deterministic swap canaries proving external sentinel bytes remain unchanged. If safety depends on library or filesystem behavior, verify the actual supported runtime and fail closed when the required property is absent; do not extrapolate one probe to every race or platform.
 3. Separate atomic replacement, cooperative serialization and protection from non-cooperating writers. Inject a competing write at the exact final-check/rename boundary. Advisory directory locks coordinate wrappers that take the same lock; editors or clients ignoring it can still lose updates. Process-presence checks and fewer writes reduce exposure but do not eliminate that window. Offer a precise residual acceptance, a concrete read-only workflow, or a design change; do not quietly certify compare-and-swap semantics.
 4. Enumerate the complete effective write plan before trusting an approval stored on the host. Include late plugin hooks and configurable binds. Refuse the approval when later mutation of that plan makes its protection unknowable, rather than assuming the preset remains outside writable roots. Keep this check tied to the trust exception instead of building a second general sandbox policy engine.
@@ -344,9 +344,18 @@ If the loop approved, merge under the user's standing authorization. If the loop
 
 Before choosing `--merge`, `--squash`, or `--rebase`, query the repository's enabled merge methods; do not assume the default. Check unresolved review threads, paginating when necessary. Mark an approved draft ready before merging when required and verify draft status changed. Bind the merge to the reviewed SHA with `pr merge PR_NUMBER --match-head-commit HEAD_SHA` plus the enabled merge method, so a concurrent push cannot bypass the checked gate. A successful merge command is not enough: read the PR and child back afterward, require visible merged/closed state, and record the actual integration merge SHA before advancing. A child PR merged into a non-default integration branch may leave its closing-linked issue open. If explicit issue-closure authority exists, close that completed child with the merge and verification evidence, then read back its closed state; otherwise request only that missing mutation authority. Verify the integration ref at the actual merge SHA, pass it to the next authorized child's handoff, and verify admission and loop activation before reporting that the batch advanced.
 
+### Sub-PR merge recipe
+
+1. `gh pr ready <n>` when the PR is a draft; read back `isDraft == false`.
+2. `gh pr merge <n> --match-head-commit <reviewed SHA>` with the repository's enabled method (`--squash` where enabled) into the integration branch.
+3. Read the PR back and require `state == MERGED`. If the merge failed, close nothing and report.
+4. GitHub does not auto-close issues from merges into non-default branches: with issue-closure authority, close the linked sub-issue with a comment naming the merged PR and merge SHA, then read back its closed state.
+
+To re-trigger CI without moving the head, close and reopen the PR (the bridge ignores closed-without-merge events). When queued umbrella-PR CI runs block agent sub-PR CI on scarce runners, cancel the queued umbrella runs (they can be re-run on demand) and tell the owner. Never merge umbrella PRs into the default branch; the owner does that.
+
 ## 6. Prepare the final integration PR for acceptance
 
-After every child is closed and no child PR remains open:
+After every child is closed and no child PR remains open, follow the steps below. Steps 8–12 are the final-acceptance gate and apply only to the integration PR targeting the default branch (or another final target the owner names); nested integration PRs follow the merge-gate classification in SKILL.md:
 
 1. fetch the integration branch and confirm the preserved dirty files do not conflict with its remote changes;
 2. switch to the integration branch without discarding the initial dirty configuration;
@@ -355,7 +364,8 @@ After every child is closed and no child PR remains open:
 5. preserve model selectors exactly as configured, including any `@effort` suffix, unless the code you inspected explicitly strips it;
 6. run focused configuration tests and the repository's full verification. Start long image-based suites as tracked background jobs with completion notification so a client call deadline does not orphan the test container or lose its final output;
 7. commit only the intended, verified diff; push/update the integration PR only when branch publication was explicitly authorized;
-8. read back the remote branch/head and verify BOTH all latest-head CI checks are green AND a current-head review comment containing `<!-- AGENT_LOOP_META {"signal": "APPROVED", ...} -->` is present;
-9. stop and give the user the PR URL, exact head, verification results, unresolved risks, and a self-contained manual acceptance checklist (exact revision, reproducible setup, actions, expected results, known exceptions, sign-off boundary). Do not deploy unless explicitly requested;
-10. wait for explicit approval to merge that exact integration PR. Child-merge authorization, loop approval, stale-loop authorization, and umbrella-completion intent are not approval for this merge;
-11. after approval, merge using the repository's enabled method, then read back the umbrella and integration PR to confirm closure.
+8. before requesting final review, verify the PR title and body describe the final branch, every child outcome and linked PR is current, checklist state is accurate, the preserved configuration commit is mentioned, and the `Local verification` section is bound to the exact head;
+9. read back the remote branch/head and verify BOTH all latest-head CI checks are green AND a current-head review comment containing `<!-- AGENT_LOOP_META {"signal": "APPROVED", ...} -->` is present; resolve every blocking finding attached to that head;
+10. stop and give the user the PR URL, exact head, verification results, unresolved risks, and a self-contained manual acceptance checklist (exact revision, reproducible setup, actions, expected results, known exceptions, sign-off boundary). Format this handoff with [the acceptance handoff template](../templates/integration-acceptance.md), including owner-visible manual checks and automated evidence. Do not deploy unless explicitly requested;
+11. wait for explicit approval to merge that exact integration PR. Child-merge authorization, loop approval, stale-loop authorization, and umbrella-completion intent are not approval for this merge;
+12. after approval, merge using the repository's enabled method, then read back the umbrella and integration PR to confirm closure.

@@ -70,21 +70,11 @@ when the agent finishes. Emit concise status updates on major state
 transitions (`queued -> building/testing -> review dispatched -> complete`)
 rather than unchanged heartbeats.
 
-When the user grants chained authorization (`"approve. After that proceed
-with..."`), treat the child task sequence and nested integration merges
-as pre-authorized without redundant confirmation gates, stopping only at
-genuine scope/policy ambiguity, destructive operations, or the final PR
-targeting `main`. Acknowledge successor handoffs once and use precise,
-neutral operational phrasing.
-
 ### Preflight before multi-run dispatch
 
 Before dispatching a loop or multi-run subagent, run each external write
 it needs once in the main thread (DB insert grant, API auth, mock
 registration). Prove the cheap path works before spending N runs on it.
-Also check host RAM and swap (`free -h`, `swapon --show`); cap
-concurrency at 1 DinD container unless host swap is configured, and at
-most 2 concurrent runners under current physical RAM headroom.
 
 ### Service-call budget
 
@@ -132,6 +122,24 @@ with its trade-offs, and (4) your recommendation. One-line items like
 reports with the `AskUserQuestion` / `ask_question` tool (at most 4
 questions, options with a recommended first choice), not listed only as
 prose at the end of the chat report.
+
+### Decision presentation
+
+Security and trust decisions come as a threat model, not a verdict.
+For any decision that changes who or what can run code, hold
+credentials, or reach networks, present:
+
+1. **Capabilities** — what an attacker could do if it goes wrong.
+2. **Who can trigger it** — realistically, in this setup (owner only,
+   collaborators, any fork PR, the public internet).
+3. **Exposure vs. today** — better, same or worse than the current
+   state, and by how much.
+4. **Mitigations** — ranked by cost/effort.
+5. **Recommendation** — one option, with the residual risk named.
+
+A one-line "risk accepted" is not enough. Example: "risk accepted" on
+self-hosted CI runners for PRs made the owner ask for details; the
+threat-model version let them decide at once.
 
 ## Investigation mission
 

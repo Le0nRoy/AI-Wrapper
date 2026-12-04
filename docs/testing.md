@@ -73,6 +73,7 @@ that launch a real sandbox.
 | `test_setup_skills.bash` | fake home under `$TMPDIR` | bash, coreutils | full | full |
 | `test_cursor_retirement.bash` | fake homes under `$TMPDIR` with fixture copies of the retired Cursor files, symlinks, a read-only dir (permission case skipped as root) | bash, coreutils | full | full |
 | `dot_agents/skills/tortuga/scripts/test_gh.py` | none (mocked `subprocess`) | python3 | full | full |
+| `dot_agents/skills/tortuga/scripts/test_skill_contract.py` | none (reads Tortuga skill docs) | python3 | full | full |
 | `test_suite_inventory.bash` | none (reads `ci.yml`, `run_all.bash`, this file) | bash, awk | full | full |
 | `test_safe_temp_helpers.bash` | one temp dir under `$TMPDIR` (protected paths redirected into it) | bash | full | full |
 | `test_network_proxy.py` | loopback mock upstreams and proxies on ephemeral ports, UNIX sockets under a temp dir in `/tmp`, proxy subprocesses (stopped by signal); fake resolver, no DNS or internet; `--allow-private-host` matching (private ranges only, by name) end to end over UNIX sockets | python3 | full | full |
