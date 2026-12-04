@@ -1,7 +1,7 @@
 ---
 name: tortuga
 description: Use when managing GitHub work through Tortuga.
-version: 0.2.16
+version: 0.2.17
 ---
 
 # Tortuga from any project
@@ -13,6 +13,18 @@ Use the existing Tortuga runner for GitHub research, implementation and review. 
 - Running bridge/webhook and GitHub App installed on the target repository.
 - Existing `make get-github-token REPO=OWNER/REPO`, `gh`, Git and Python 3. No persistent gh login required.
 - A connected project's own verification config: default `make test-all`/FULL_TEST_TARGET, or verify.mode=gha with explicit VERIFY_JOBS. Never silently impose Tortuga's tests on another repo. Inspect effective configuration, the actual workflow and the runner's secret/reporting rules before proposing a new test entry point or declaring an existing job blocked. Prefer the owner's selected existing verification surface; accepting its documented limitations does not authorize repairing its workflow, adding a Makefile/job, or weakening required task regressions. Use the connected-project verification preflight in [references/umbrella-workflow.md](references/umbrella-workflow.md).
+
+## Session roles
+Run long-lived stack operations (pollers, retriers, ref refreshers, CI-resume watchers, capacity balancer, quota router) in a separate **ops session** from day one, driven by a runbook at `<repo>/.ops/RUNBOOK.md` (git-excluded via `.git/info/exclude`). The **main session** is chat-only: owner decisions, architecture, reports and relayed escalations. It never runs Monitor loops for stack operations.
+
+The ops session escalates to the main session only: design choices; security, credential or CI-policy questions; an umbrella PR becoming ready; repeated unexplained failures; host trouble. Send one message per item and batch routine progress at most hourly.
+
+Sessions may run in sandboxes that do not share `~`, so shared ops files (runbook, host profile, cursors, logs) live in the repo checkout under `<repo>/.ops/`. Peer session names may need their quotes when addressed with SendMessage (e.g. `'tortuga-ops'`).
+
+### Host-dependent values
+Every number that depends on the machine (agent concurrency, daemon or container budget, load/memory thresholds, poll and sweep intervals) is a named default that a host can override, never a fact of this skill. Read overrides from the host profile (`<repo>/.ops/host-profile.yaml`) or the bridge's `config/local.yaml`; the defaults named in this skill apply only when neither sets the value. Raise a host value only with (a) collected evidence at the current value (load, memory and queue samples) and (b) the operator's approval.
+
+Before raising agent or CI concurrency, check host RAM and swap (`free -h`, `swapon --show`). Defaults: `max_dind_containers: 1` unless host swap is configured, `max_concurrent_runners: 2`.
 
 ## Commands
 Use the terminal/shell tool. Prefix below with `python3 <this-skill-directory>/scripts/gh.py`; on the host the stable path is `python3 ~/.agents/skills/tortuga/scripts/gh.py`. Use the native client copy inside a sandbox. The helper captures the existing App-token command internally and passes GH_TOKEN only to gh; it neither changes Git remotes nor stores credentials. The Tortuga checkout and its existing token issuer must be accessible: skill installation does not grant sandbox access to infrastructure or private keys. If access is blocked, use the authorized host-side Hermes session; do not weaken sandbox mounts or copy root credentials.
@@ -78,6 +90,25 @@ After a write, read back the exact Issue/PR. A visible label proves GitHub state
 - Keep queueing, quota waits and recovery in Tortuga. Do not create native Hermes Kanban jobs, Workflows graphs or a second task-state database.
 - Do not deploy, merge, grant App access, change quotas/models or launch unrelated tasks as a side effect of status checks.
 
+
+### Reply contract and status template
+When the owner asks questions, answer them first in a dedicated numbered block, before any ops narration. Status reports use a fixed template:
+
+1. **Deployment** — deployed branch and commit, live overrides, concurrency, CI runners, routing, active stopgaps.
+2. **Milestones** — one table row per milestone: umbrella PR, remaining sub-issues, blockers.
+3. **ETA** — at current throughput and with the pending improvements; state the assumptions.
+4. **Open questions** for the owner.
+
+### Orchestrator sweep
+Every `sweep_interval` (default 30 min; host-overridable, see Host-dependent values), sweep every open sub-PR and sub-issue by label and CI state instead of relying only on log-line watchers. Flag:
+
+- `agent:failed` with no trigger or queued label — stuck;
+- only `agent:loop` left — loop idle: read its final report;
+- a head SHA with no workflow run — CI never triggered;
+- OPEN_QUESTIONS that only say "CI pending".
+
+Log watchers lose events across restarts; state sweeps do not.
+
 ## Umbrellas and sequential sub-issues
 Establish a milestone umbrella issue AND the umbrella integration branch (`agent/feature-<umbrella_num>`) plus draft PR at milestone kickoff (not at the end) before dispatching any Tortuga job for milestone work; this is a mandatory gate, not optional tracking overhead. During planning, enumerate the milestone issues, inspect their native parent links, and search for an existing umbrella rather than assuming the milestone itself provides one. If absent, obtain explicit authorization to create the umbrella, its integration branch/draft PR, and attach its children; planning-only permission does not authorize these writes or any job.
 
@@ -105,11 +136,17 @@ Record the local checkout's initial branch and dirty files before the batch. Pre
 
 Classify integration merge gates by the PR's actual base and the owner's authorized scope, not by the word “integration” in its title. When the owner authorizes milestone implementation and nested integration merges through final acceptance, carry green reviewed children and nested integration PRs into their intended parent branches without requesting approval again or stopping after a completed sub-batch. Check `isDraft` and run `gh pr ready <num>` before `gh pr merge`. Audit that `agent:loop` attaches automatically to parent integration PRs when all sub-issues close (track Tortuga-AI `#739` / `#921`; attach manually only if webhook automation did not fire). Before each nested merge, verify its descendants are complete; an integration PR can exist while unfinished children still belong to it. Reconcile the live remaining milestone work, admit the next authorized task and renew monitoring after each merge. Update the umbrella's authoritative execution contract and durable cursor when broader authorization supersedes an earlier narrow batch; do not keep enforcing the old batch boundary. Preserve separate approval gates for new lint exceptions, functionality changes, credential sharing and unresolved material design decisions.
 
+Chained authorization (`"approve. After that proceed with..."`) counts as that authorization: treat the child task sequence and nested integration merges as pre-authorized without redundant confirmation gates, stopping only at genuine scope/policy ambiguity, destructive operations, or the final PR targeting the default branch. Acknowledge successor handoffs once and use precise, neutral operational phrasing.
+
 Reserve final acceptance for the integration PR targeting the default branch (or another explicitly named final target). Once that exact head has BOTH all current-head CI checks green AND a current-head `<!-- AGENT_LOOP_META {"signal": "APPROVED", ...} -->` review comment, stop and provide its URL, SHA, verification results, residual risks, and a self-contained manual acceptance checklist (exact revision, reproducible setup, actions, expected results, known exceptions, sign-off boundary). Do not merge into the final target or deploy without separate explicit approval. Permission to merge nested integrations does not authorize the final merge; conversely, withholding the final merge does not prohibit already-authorized nested merges.
 
 The final-acceptance gate above applies only to that final integration PR, not to every integration PR. Authorization to merge child PRs, permission to merge stale child loops, or an instruction to commit preserved configuration to the integration branch does not authorize merging the final integration PR. Do not deploy for acceptance testing unless explicitly requested. Merge the final integration PR only after the user explicitly approves that exact merge; umbrella completion intent, a clean merge state, or automatic issue closure is not consent.
 
 Before requesting review of the final integration PR, complete the metadata and verification preflight in the umbrella workflow reference. Use [templates/integration-acceptance.md](templates/integration-acceptance.md) only as the format of the stop-and-handoff above (PR URL, exact head, verification results, unresolved risks and acceptance checklist); it records evidence and asks for acceptance without turning a proposal into merge consent.
+
+Before telling an agent to restore, keep or revert something in a PR, verify it against the PR's base branch: `git show origin/<base>:<path>` and `git log -S'<snippet>' origin/<base>..origin/<head>`. Content the PR itself added is not a "restoration". Lesson: an orchestrator told a PR to "restore" a route and a prompt block that the PR had introduced, costing a full loop cycle.
+
+Merge sub-PRs into their integration branch with the sub-PR merge recipe in the umbrella workflow reference (section 5): ready, merge with the enabled method bound to the reviewed head, read back `MERGED`, then close the linked sub-issue; if the merge fails, close nothing. Never merge umbrella PRs into the default branch; the owner does that.
 
 For the concrete command sequence, safe admin polling and completion gates, read [references/umbrella-workflow.md](references/umbrella-workflow.md).
 

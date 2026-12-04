@@ -344,6 +344,15 @@ If the loop approved, merge under the user's standing authorization. If the loop
 
 Before choosing `--merge`, `--squash`, or `--rebase`, query the repository's enabled merge methods; do not assume the default. Check unresolved review threads, paginating when necessary. Mark an approved draft ready before merging when required and verify draft status changed. Bind the merge to the reviewed SHA with `pr merge PR_NUMBER --match-head-commit HEAD_SHA` plus the enabled merge method, so a concurrent push cannot bypass the checked gate. A successful merge command is not enough: read the PR and child back afterward, require visible merged/closed state, and record the actual integration merge SHA before advancing. A child PR merged into a non-default integration branch may leave its closing-linked issue open. If explicit issue-closure authority exists, close that completed child with the merge and verification evidence, then read back its closed state; otherwise request only that missing mutation authority. Verify the integration ref at the actual merge SHA, pass it to the next authorized child's handoff, and verify admission and loop activation before reporting that the batch advanced.
 
+### Sub-PR merge recipe
+
+1. `gh pr ready <n>` when the PR is a draft; read back `isDraft == false`.
+2. `gh pr merge <n> --match-head-commit <reviewed SHA>` with the repository's enabled method (`--squash` where enabled) into the integration branch.
+3. Read the PR back and require `state == MERGED`. If the merge failed, close nothing and report.
+4. GitHub does not auto-close issues from merges into non-default branches: with issue-closure authority, close the linked sub-issue with a comment naming the merged PR and merge SHA, then read back its closed state.
+
+To re-trigger CI without moving the head, close and reopen the PR (the bridge ignores closed-without-merge events). When queued umbrella-PR CI runs block agent sub-PR CI on scarce runners, cancel the queued umbrella runs (they can be re-run on demand) and tell the owner. Never merge umbrella PRs into the default branch; the owner does that.
+
 ## 6. Prepare the final integration PR for acceptance
 
 After every child is closed and no child PR remains open, follow the steps below. Steps 8–12 are the final-acceptance gate and apply only to the integration PR targeting the default branch (or another final target the owner names); nested integration PRs follow the merge-gate classification in SKILL.md:

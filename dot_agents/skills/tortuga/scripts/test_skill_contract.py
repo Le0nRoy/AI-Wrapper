@@ -105,5 +105,36 @@ class RuntimeInstructionTests(unittest.TestCase):
         self.assertIn("read back the remote branch/head and verify", WORKFLOW)
 
 
+class OpsSessionContractTests(unittest.TestCase):
+    def test_session_roles_split_ops_from_main(self):
+        self.assertIn("## Session roles", SKILL)
+        self.assertIn("<repo>/.ops/RUNBOOK.md", SKILL)
+        self.assertIn("never runs Monitor loops for stack operations", SKILL)
+
+    def test_host_values_are_overridable_defaults(self):
+        self.assertIn("### Host-dependent values", SKILL)
+        self.assertIn("<repo>/.ops/host-profile.yaml", SKILL)
+        self.assertIn("the operator's approval", SKILL)
+        self.assertIn("`max_dind_containers: 1` unless host swap is configured", SKILL)
+
+    def test_reply_contract_and_sweep(self):
+        self.assertIn("### Reply contract and status template", SKILL)
+        self.assertIn("### Orchestrator sweep", SKILL)
+        self.assertIn("`sweep_interval` (default 30 min; host-overridable", SKILL)
+
+    def test_base_branch_check_before_restore(self):
+        self.assertIn("Content the PR itself added is not a \"restoration\"", SKILL)
+
+    def test_chained_authorization_covers_children_not_final_pr(self):
+        self.assertIn("Chained authorization", SKILL)
+        self.assertIn("or the final PR targeting the default branch", SKILL)
+
+    def test_sub_pr_merge_recipe(self):
+        self.assertIn("### Sub-PR merge recipe", WORKFLOW)
+        self.assertIn("If the merge failed, close nothing", WORKFLOW)
+        self.assertIn("--match-head-commit", WORKFLOW)
+        self.assertIn("Never merge umbrella PRs into the default branch", SKILL)
+
+
 if __name__ == "__main__":
     unittest.main()
