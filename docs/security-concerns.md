@@ -1016,7 +1016,7 @@ sandbox were therefore lost unless the session ran in the skill repo.
 **Decision (owner, on by default).** `AI_SANDBOX_SHARED_DIR` (bool,
 default `1`, every OS, category "Additional settings", yellow) binds one
 plain folder read-write in every session of every client and workdir:
-`~/ai-shared`, or the path in `AI_SHARED_DIR`. The session gets the
+`~/.ai-shared`, or the path in `AI_SHARED_DIR`. The session gets the
 bound path in `AI_SHARED_DIR` (Linux: `--setenv` through the
 `AI_SANDBOX_PASS_ENV` allowlist after the preset is saved, so the list
 is never persisted; macOS: the same allowlist). The skills save retros
@@ -1037,7 +1037,10 @@ it):
 
 - the path as configured (leading `~` expanded) and as resolved must be
   absolute, without `.` or `..` components, strictly under `$HOME`, not
-  a dotfile dir or system location (`_sandbox_sensitive_dir_kind`), not
+  a dotfile dir or system location (`_sandbox_sensitive_dir_kind`; the
+  one exception is exactly `$HOME/.ai-shared`, the default: not a path
+  inside it, not another dot-dir, and still subject to every other
+  check, so a `~/.ai-shared` symlink to `~/.ssh` is skipped), not
   in, at or above a credential, host-executed or broad location
   (`_wrapper_home_location_denied`: `~/.ssh`, `~/bin`, `~/.agents`,
   `~/.config`, ...), and not in the deployed wrapper tree

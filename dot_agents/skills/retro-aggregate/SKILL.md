@@ -23,8 +23,8 @@ contract (`$AI_SHARED_DIR/retros/*.md` and `<agent home>/retros/*.md`,
 frontmatter `proposals[]`, `aggregated:`).
 
 **Shared AI folder.** `$AI_SHARED_DIR` (set by the sandbox wrapper,
-default `~/ai-shared`; on the host with the variable unset, use
-`~/ai-shared` if it exists) is a plain read-write folder that survives
+default `~/.ai-shared`; on the host with the variable unset, use
+`~/.ai-shared` if it exists) is a plain read-write folder that survives
 sandboxed sessions: `retros/` holds their reports, `skill-patches/`
 holds skill changes a sandbox could not commit. Never run git inside
 it.
@@ -38,7 +38,8 @@ the shared folder, not `applied/`) with their README summary and offer
 to apply them (step 5, "Pending skill patches").
 
 Saved retros are read from the shared folder's `retros/` and from every
-readable `~/.*/retros/`. Input, first match wins:
+readable `~/.*/retros/` (which also matches `~/.ai-shared/retros/`; read
+each file once). Input, first match wins:
 
 - Named files → those.
 - `since <date>` → saved retros with `date` ≥ it.

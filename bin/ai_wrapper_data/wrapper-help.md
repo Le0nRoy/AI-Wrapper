@@ -186,14 +186,15 @@ The sandbox bounds *writes* — it does not bound *reads* or *network*. Be aware
   banner.
 - `AI_SANDBOX_SHARED_DIR` — shared AI folder, **on by default**
   (owner-accepted exception). Binds one plain folder read-write in every
-  session of every client: `~/ai-shared`, or the path in
+  session of every client: `~/.ai-shared`, or the path in
   `AI_SHARED_DIR`. The session finds the path in `AI_SHARED_DIR`.
   Created 0700 with `retros/` and `skill-patches/` when missing.
   `session-retro` saves reports to `retros/`; `retro-aggregate` in a
   sandbox leaves skill patches in `skill-patches/` and applies them on
   the host (fresh branch, you commit). The folder is skipped with a
   WARN (not bound or created, no `AI_SHARED_DIR`; the session still
-  starts) when it is `$HOME`, outside it, a dotfile, credential, `~/bin` or
+  starts) when it is `$HOME`, outside it, another dotfile dir (only `~/.ai-shared` itself is
+  allowed), a credential, `~/bin` or
   `~/ai-wrapper` location (or a symlink to one), or is, contains or
   sits inside a git repository. What one session writes there, later
   sessions can read and change. `AI_SANDBOX_SHARED_DIR=0` turns it off.
@@ -551,7 +552,7 @@ account row exists in the Claude, Codex and AGY wrappers):
 - **Share Docker client env vars + ~/.docker** (`AI_SANDBOX_PASS_DOCKER`): the docker client needs your DOCKER_HOST, contexts or registry logins, e.g. pulling private images or docker push.
 - **Account profile** (`CLAUDE_ACCOUNT`, `CODEX_ACCOUNT`, `AGY_ACCOUNT`): this session should run under another login, e.g. a work account kept in `~/.claude-work` (`~/.codex-work`, `~/.gemini-work`).
 - **Allow editing the shared agent-skill source** (`AI_SANDBOX_ALLOW_AGENTS_SKILLS_RW`): developing or editing the shared skills themselves from a session.
-- **Shared AI folder (~/ai-shared, read-write)** (`AI_SANDBOX_SHARED_DIR`): on unless a session must neither read nor leave notes for other sessions, e.g. an untrusted repo; turn it off then.
+- **Shared AI folder (~/.ai-shared, read-write)** (`AI_SANDBOX_SHARED_DIR`): on unless a session must neither read nor leave notes for other sessions, e.g. an untrusted repo; turn it off then.
 <!-- os:linux -->
 - **Share ~/Android (read-write)** (`AI_SANDBOX_ALLOW_ANDROID`): building or testing Android apps (gradle, adb, the emulator) from the sandbox.
 - **Allow writing ~/bin** (`AI_SANDBOX_ALLOW_BIN_RW`): the task is to add or update your own scripts in ~/bin and you review them before running them.

@@ -127,10 +127,10 @@ After printing the retro, save it (slug: kebab-case session title or
 topic, ≤ 6 words; add `-2` on collision):
 
 1. `$AI_SHARED_DIR` set and a writable directory (the sandbox wrapper's
-   shared AI folder, default `~/ai-shared`; it survives the session) →
+   shared AI folder, default `~/.ai-shared`; it survives the session) →
    `$AI_SHARED_DIR/retros/<YYYY-MM-DD>-<agent>-<slug>.md`, `<agent>` =
    the client (`claude`, `codex`, `agy`, `copilot`). On the host with
-   the variable unset, use `~/ai-shared/retros/` if that folder exists.
+   the variable unset, use `~/.ai-shared/retros/` if that folder exists.
 2. Otherwise `<agent home>/retros/<YYYY-MM-DD>-<slug>.md`. `<agent
    home>` is the client's own config dir (`~/.claude`, `~/.codex`, …).
    In a sandbox without the shared folder this file is lost when the

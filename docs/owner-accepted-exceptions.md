@@ -92,7 +92,7 @@ Details: [`docs/security-concerns.md`](security-concerns.md) → B-ρ,
 ## Shared AI folder is read-write and on by default (S-σ)
 
 **Allowed.** `AI_SANDBOX_SHARED_DIR` defaults to `1`: one plain folder
-(`~/ai-shared`, or `AI_SHARED_DIR`) is bound read-write (`--bind`, not
+(`~/.ai-shared`, or `AI_SHARED_DIR`) is bound read-write (`--bind`, not
 `--ro-bind`) in every session of every client and workdir, and its path
 is passed in `AI_SHARED_DIR`. This is an exception to "opt-in access
 defaults to off" (`AGENTS.md` Section 3) so that retros and skill
@@ -108,8 +108,8 @@ patches included.
 
 **Keep:** the launch-time checks in `_wrapper_bind_shared_dir`
 (`bin/ai_wrapper_data/ai_wrapper_lib.bash`): strictly under `$HOME`,
-not a dotfile, credential, host-executed, broad or `~/ai-wrapper`
-location, resolved before binding, not in, containing or inside a git
+not a dotfile dir other than exactly `~/.ai-shared` (the default), not
+a credential, host-executed, broad or `~/ai-wrapper` location, resolved before binding, not in, containing or inside a git
 repository, created 0700 only after its parent passed; and on a failed
 check a visible WARN with the reason, no bind, no creation and no
 `AI_SHARED_DIR` (the launch continues without the folder, by owner

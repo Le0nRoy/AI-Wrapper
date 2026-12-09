@@ -214,11 +214,11 @@ _shared_argv() {
     cat "${ARGV_FILE}" 2>/dev/null
 }
 argv="$(_shared_argv _NOOP=1)"
-assert_eq "$(_yes _has_bind "${argv}" --bind "${H}/ai-shared" "${H}/ai-shared")" yes "default: ~/ai-shared bound RW"
-assert_contains "${argv}" "--setenv${NL}AI_SHARED_DIR${NL}${H}/ai-shared${NL}" "default: AI_SHARED_DIR set in the sandbox env"
-argv="$(_shared_argv AI_SANDBOX_SHARED_DIR=0 AI_SHARED_DIR="${H}/ai-shared")"
+assert_eq "$(_yes _has_bind "${argv}" --bind "${H}/.ai-shared" "${H}/.ai-shared")" yes "default: ~/.ai-shared bound RW"
+assert_contains "${argv}" "--setenv${NL}AI_SHARED_DIR${NL}${H}/.ai-shared${NL}" "default: AI_SHARED_DIR set in the sandbox env"
+argv="$(_shared_argv AI_SANDBOX_SHARED_DIR=0 AI_SHARED_DIR="${H}/.ai-shared")"
 assert_contains "${argv}" "--die-with-parent" "shared folder off: stubbed bwrap captured an argv"
-assert_not_contains "${argv}" "${H}/ai-shared" "shared folder off: no bind"
+assert_not_contains "${argv}" "${H}/.ai-shared" "shared folder off: no bind"
 assert_not_contains "${argv}" "AI_SHARED_DIR" "shared folder off: AI_SHARED_DIR not passed"
 argv="$(_shared_argv AI_SHARED_DIR="${H}/.ssh-shared")"
 assert_contains "${argv}" "--die-with-parent" "unsafe shared folder: the launch continues"

@@ -75,7 +75,7 @@ account profiles work on Linux only (same as the Claude wrapper).
 
 ## Also shared with the Claude wrapper
 
-- Shared AI folder (`AI_SANDBOX_SHARED_DIR`, on by default): `~/ai-shared`
+- Shared AI folder (`AI_SANDBOX_SHARED_DIR`, on by default): `~/.ai-shared`
   (or `AI_SHARED_DIR`) is bound read-write and its path passed in
   `AI_SHARED_DIR`, so retros and skill patches survive the session;
   commit them on the host. An unsafe folder (dotfile or credential

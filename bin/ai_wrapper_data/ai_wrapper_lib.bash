@@ -996,18 +996,22 @@ _wrapper_bind_other_agents() {
 # OWNER-ACCEPTED EXCEPTION (docs/owner-accepted-exceptions.md, "Shared AI
 # folder is read-write and on by default"; reasoning in
 # docs/security-concerns.md S-σ): one plain, non-git folder (default
-# ~/ai-shared, override AI_SHARED_DIR) is bound read-write in every
+# ~/.ai-shared, override AI_SHARED_DIR) is bound read-write in every
 # session of every client, on by default, so retros and proposed skill
 # changes survive the session. Committing them stays a host-side step.
 # The folder is validated before every bind; a folder that fails a check
 # is skipped with a WARN (never bound or created) and the launch goes on.
 _WRAPPER_SHARED_DIR_SUBDIRS="retros skill-patches"
+# Default folder name directly under $HOME. The one dotfile dir the checks
+# accept (exactly $HOME/<name>, nothing inside or beside another dot-dir).
+_WRAPPER_SHARED_DIR_DEFAULT_NAME=".ai-shared"
 
 # Pure string checks on a shared-folder path P (logical, as configured, or
 # resolved) against HOME (the same form). Prints the reason and returns 1
 # when P is not a dedicated directory strictly under HOME: HOME itself or
 # outside it, a ".." component, a dotfile dir or a system location
-# (_sandbox_sensitive_dir_kind), in, at or above a credential, host-
+# (_sandbox_sensitive_dir_kind; exactly HOME/.ai-shared, the default, is
+# the one dotfile dir allowed), in, at or above a credential, host-
 # executed or broad location (_wrapper_home_location_denied), or in or at
 # the deployed wrapper tree ~/ai-wrapper. Args: P HOME
 _wrapper_shared_dir_path_ok() {
@@ -1024,7 +1028,8 @@ _wrapper_shared_dir_path_ok() {
     if [[ "${p}" != "${home}"/* ]]; then
         echo "it is not under \$HOME (${home})"; return 1
     fi
-    if kind="$(_sandbox_sensitive_dir_kind "${p}" "${home}")"; then
+    if [[ "${p}" != "${home}/${_WRAPPER_SHARED_DIR_DEFAULT_NAME}" ]] \
+            && kind="$(_sandbox_sensitive_dir_kind "${p}" "${home}")"; then
         echo "it is a sensitive location (${kind}: a dotfile dir under \$HOME or a system dir)"; return 1
     fi
     if entry="$(_wrapper_home_location_denied "${p}" "${home}")"; then
@@ -1083,7 +1088,7 @@ _wrapper_shared_dir_tree_ok() {
 
 # Bind the shared AI folder read-write and pass its path to the session as
 # AI_SHARED_DIR. No-op when AI_SANDBOX_SHARED_DIR is not 1 (unset/empty =
-# the catalog default, on). The folder (default ~/ai-shared, or
+# the catalog default, on). The folder (default ~/.ai-shared, or
 # AI_SHARED_DIR; a leading ~ is expanded) is checked as configured, created
 # 0700 with retros/ and skill-patches/ when missing, then checked again at
 # its resolved path, which is what is bound and exported. When a check
@@ -1098,7 +1103,7 @@ _wrapper_bind_shared_dir() {
     raw_home="${HOME%/}"
     home="$(_realpath "${HOME}")" || home="${raw_home}"
     home="${home%/}"
-    raw="${AI_SHARED_DIR:-${raw_home}/ai-shared}"
+    raw="${AI_SHARED_DIR:-${raw_home}/${_WRAPPER_SHARED_DIR_DEFAULT_NAME}}"
     raw="${raw/#\~/${raw_home}}"
     raw="${raw%/}"
     local fix="Launching without the shared folder (not bound, AI_SHARED_DIR not set). Fix or remove it, point AI_SHARED_DIR at a dedicated plain folder under \$HOME, or set AI_SANDBOX_SHARED_DIR=0 (s) Settings) to silence this."
@@ -1272,7 +1277,7 @@ _AI_SETTINGS_LIST=(
     "AI_SANDBOX_EXTRA_RW_DIRS|str||yellow|Extra read-write bind directories|Comma-separated absolute paths granted RW inside the sandbox (in addition to WORKDIR), at their resolved path. Missing entries WARN and are skipped; an entry that does not resolve to a directory refuses the launch. Use when: the task must write outside WORKDIR, e.g. a sibling repo changed together with this one or a shared build output dir.|additional"
     "AI_SANDBOX_EXTRA_RO_DIRS|str||yellow|Extra read-only bind directories|Comma-separated absolute paths granted RO inside the sandbox, at their resolved path. Missing entries WARN and are skipped; an entry that does not resolve to a directory refuses the launch. Use when: the agent must read material outside WORKDIR without changing it, e.g. another checkout, an SDK, docs or datasets.|additional"
     "AI_SANDBOX_ALLOW_ANDROID|bool|0|yellow|Share ~/Android (read-write)|Binds ~/Android RW (Android SDK, emulator images, debug keystores). The agent can change SDK tools the host runs later. Off: ~/Android is not visible inside the sandbox. Use when: building or testing Android apps (gradle, adb, the emulator) from the sandbox.|additional|linux"
-    "AI_SANDBOX_SHARED_DIR|bool|1|yellow|Shared AI folder (~/ai-shared, read-write)|On by default. Binds one plain, non-git folder RW in every session of every client and workdir: ~/ai-shared, or the path in AI_SHARED_DIR (a dedicated folder under \$HOME, outside dotfile dirs and git repositories). Created 0700 with retros/ and skill-patches/ when missing; the session finds its path in AI_SHARED_DIR. session-retro saves reports there and retro-aggregate leaves skill patches there, to review and commit on the host. What one session writes there, later sessions can read and change. A folder that fails a check is skipped with a WARN (the session runs without it). Off: no shared folder; retros stay in the client profile and are lost with the session. Use when: on unless a session must neither read nor leave notes for other sessions, e.g. an untrusted repo; turn it off then.|additional"
+    "AI_SANDBOX_SHARED_DIR|bool|1|yellow|Shared AI folder (~/.ai-shared, read-write)|On by default. Binds one plain, non-git folder RW in every session of every client and workdir: ~/.ai-shared, or the path in AI_SHARED_DIR (another dedicated folder under \$HOME, outside dotfile dirs and git repositories). Created 0700 with retros/ and skill-patches/ when missing; the session finds its path in AI_SHARED_DIR. session-retro saves reports there and retro-aggregate leaves skill patches there, to review and commit on the host. What one session writes there, later sessions can read and change. A folder that fails a check is skipped with a WARN (the session runs without it). Off: no shared folder; retros stay in the client profile and are lost with the session. Use when: on unless a session must neither read nor leave notes for other sessions, e.g. an untrusted repo; turn it off then.|additional"
     "AI_SANDBOX_PROFILE|path||red|Custom sandbox profile override|Path to a custom SBPL file. Default: ai_wrapper_data/claude_wrapper.sb. Set only if you have a custom restrictions file. Use when: you maintain your own SBPL restrictions, e.g. a stricter profile for untrusted repos.|additional|darwin"
     "AI_SANDBOX_PROFILE_TRUST_ME|bool|0|red|Skip safety check on custom profile|Bypasses the (version 1) + (deny default) validation. Set only if your profile intentionally relaxes the sandbox. Use when: your reviewed custom profile is deliberately permissive and fails that check.|additional|darwin"
 

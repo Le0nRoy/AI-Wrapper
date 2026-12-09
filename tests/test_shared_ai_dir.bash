@@ -2,7 +2,7 @@
 # shellcheck disable=SC2088,SC2163  # "~/x" is display text in test names; export "$@" takes NAME=VALUE pairs
 # Shared AI folder (AI_SANDBOX_SHARED_DIR, on by default; owner-accepted
 # exception, docs/owner-accepted-exceptions.md): _apply_post_menu_binds
-# binds ~/ai-shared (or AI_SHARED_DIR) read-write at its resolved path,
+# binds ~/.ai-shared (or AI_SHARED_DIR) read-write at its resolved path,
 # creates it 0700 with retros/ and skill-patches/, and adds AI_SHARED_DIR
 # to the sandbox env allowlist; off, it does none of that. Unsafe folders
 # (HOME, outside HOME, dotfile dirs, credential / host-executed locations,
@@ -59,26 +59,26 @@ _mode() { ls -ld "${1}" | cut -c1-10; }
 
 echo "== shared AI folder ($(uname -s)) =="
 
-echo "-- default: on, ~/ai-shared created, bound RW, path exported"
+echo "-- default: on, ~/.ai-shared created, bound RW, path exported"
 out="$(_run linux)"
 assert_contains "${out}" "RC=0" "default: post-menu binds succeed"
-assert_contains "${out}" "FLAG:--bind${NL}FLAG:${H}/ai-shared${NL}FLAG:${H}/ai-shared${NL}" \
-    "default (Linux): --bind ~/ai-shared at the same path"
-assert_not_contains "${out}" "FLAG:--ro-bind${NL}FLAG:${H}/ai-shared" "default: not read-only"
+assert_contains "${out}" "FLAG:--bind${NL}FLAG:${H}/.ai-shared${NL}FLAG:${H}/.ai-shared${NL}" \
+    "default (Linux): --bind ~/.ai-shared at the same path"
+assert_not_contains "${out}" "FLAG:--ro-bind${NL}FLAG:${H}/.ai-shared" "default: not read-only"
 assert_contains "${out}" "PASS_ENV=AI_SHARED_DIR${NL}" "default: AI_SHARED_DIR is on the sandbox env allowlist"
-assert_contains "${out}" "SHARED=${H}/ai-shared${NL}" "default: AI_SHARED_DIR names the bound path"
+assert_contains "${out}" "SHARED=${H}/.ai-shared${NL}" "default: AI_SHARED_DIR names the bound path"
 for d in "" /retros /skill-patches; do
-    assert_eq "$(_yes test -d "${H}/ai-shared${d}" -a ! -L "${H}/ai-shared${d}")" yes "default: ~/ai-shared${d} created"
-    assert_eq "$(_mode "${H}/ai-shared${d}")" "drwx------" "default: ~/ai-shared${d} is 0700"
+    assert_eq "$(_yes test -d "${H}/.ai-shared${d}" -a ! -L "${H}/.ai-shared${d}")" yes "default: ~/.ai-shared${d} created"
+    assert_eq "$(_mode "${H}/.ai-shared${d}")" "drwx------" "default: ~/.ai-shared${d} is 0700"
 done
 out="$(_run linux)"
 assert_contains "${out}" "RC=0" "second launch reuses the existing folder"
 out="$(_run darwin)"
-assert_contains "${out}" "FLAG:--bind${NL}FLAG:${H}/ai-shared${NL}PASS_ENV=" \
-    "default (macOS): one-arg --bind of ~/ai-shared"
-assert_contains "${out}" "SHARED=${H}/ai-shared${NL}" "default (macOS): AI_SHARED_DIR exported"
+assert_contains "${out}" "FLAG:--bind${NL}FLAG:${H}/.ai-shared${NL}PASS_ENV=" \
+    "default (macOS): one-arg --bind of ~/.ai-shared"
+assert_contains "${out}" "SHARED=${H}/.ai-shared${NL}" "default (macOS): AI_SHARED_DIR exported"
 out="$(_run linux AI_SANDBOX_SHARED_DIR=)"
-assert_contains "${out}" "FLAG:${H}/ai-shared" "empty AI_SANDBOX_SHARED_DIR means the default (on)"
+assert_contains "${out}" "FLAG:${H}/.ai-shared" "empty AI_SANDBOX_SHARED_DIR means the default (on)"
 out="$(_run linux AI_SANDBOX_PASS_ENV=FOO)"
 assert_contains "${out}" "PASS_ENV=FOO,AI_SHARED_DIR${NL}" "existing PASS_ENV list is kept and extended"
 
@@ -147,6 +147,33 @@ out="$(_run darwin AI_SHARED_DIR="${H}/.ssh/shared")"
 assert_contains "${out}" "RC=0" "macOS: dotfile dir skipped too (launch continues)"
 assert_not_contains "${out}" "FLAG:--bind" "macOS: ... and not bound"
 
+echo "-- the dot-dir allowance is exactly ~/.ai-shared"
+out="$(_run linux "AI_SHARED_DIR=~/.ai-shared")"
+assert_contains "${out}" "FLAG:--bind${NL}FLAG:${H}/.ai-shared${NL}FLAG:${H}/.ai-shared${NL}" "explicit ~/.ai-shared accepted"
+assert_not_contains "${out}" "WARN" "explicit ~/.ai-shared: no WARN"
+_refused "other dot-dir" "${H}/.other-dot" "${H}/.other-dot"
+_refused "inside ~/.config" "${H}/.config/ai-shared" "${H}/.config/ai-shared"
+_refused "inside ~/.ai-shared" "${H}/.ai-shared/sub" "${H}/.ai-shared/sub"
+_refused "dot-dir lookalike" "${H}/.ai-shared-2" "${H}/.ai-shared-2"
+mv "${H}/.ai-shared" "${H}/ai-shared-real.XXXXXX"
+mkdir -p "${H}/.other-dot-target" "${H}/plain-target"
+for target in "${H}/.ssh" "${H}/.other-dot-target" "${H}/.claude"; do
+    ln -s "${target}" "${H}/.ai-shared"
+    out="$(_run linux)"
+    assert_contains "${out}" "RC=0" "default ~/.ai-shared -> ${target#"${H}"/}: launch continues"
+    assert_contains "${out}" "Launching without the shared folder" "default ~/.ai-shared -> ${target#"${H}"/}: skipped with a WARN"
+    assert_not_contains "${out}" "FLAG:--bind" "default ~/.ai-shared -> ${target#"${H}"/}: nothing bound"
+    assert_contains "${out}" "PASS_ENV=${NL}SHARED=${NL}" "default ~/.ai-shared -> ${target#"${H}"/}: no AI_SHARED_DIR"
+    rm "${H}/.ai-shared"
+done
+assert_eq "$(_yes test -e "${H}/.other-dot-target/retros")" no "symlink to a dot-dir: no subdirs created in the target"
+ln -s "${H}/plain-target" "${H}/.ai-shared"
+out="$(_run linux)"
+assert_contains "${out}" "FLAG:--bind${NL}FLAG:${H}/plain-target${NL}FLAG:${H}/plain-target${NL}" \
+    "default ~/.ai-shared -> plain folder: bound at the resolved target"
+rm "${H}/.ai-shared"
+mv "${H}/ai-shared-real.XXXXXX" "${H}/.ai-shared"
+
 echo "-- HOME is or sits in a git repository"
 mkdir -p "${H}/.git"
 out="$(_run linux AI_SHARED_DIR="${H}/home-repo-shared")"
@@ -172,7 +199,7 @@ _agent_catalog() {
 for os in linux darwin; do
     for agent in claude codex agy copilot; do
         row="$(_agent_catalog "${os}" "${agent}" | grep '^AI_SANDBOX_SHARED_DIR|')"
-        assert_contains "${row}" "AI_SANDBOX_SHARED_DIR|bool|1|yellow|Shared AI folder (~/ai-shared, read-write)|" \
+        assert_contains "${row}" "AI_SANDBOX_SHARED_DIR|bool|1|yellow|Shared AI folder (~/.ai-shared, read-write)|" \
             "${os}/${agent}: shared-folder row present, bool, default on"
         assert_eq "${row##*|}" "additional" "${os}/${agent}: row in 'additional', shown on every OS"
     done
