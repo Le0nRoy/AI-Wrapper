@@ -779,18 +779,419 @@ _wrapper_client_control_bind() {
     "${adder}" "${src}" "${dst}"
 }
 
+# ===== CLIENT CONTROL INVENTORIES (#48 / #87) =====
+# Defined here, not in each agent lib, so every wrapper can protect every
+# client's profile: the owning wrapper's binder (_bind_claude_account,
+# _bind_codex_account, _bind_agy_account, _copilot_bind_config_dirs) and
+# AI_SANDBOX_MOUNT_ALL_AGENTS (_wrapper_bind_other_agent) use the same
+# lists. Session state stays writable in every profile.
+#
+# Claude (~/.claude): settings (incl. hooks and statusline commands),
+# memory / prompt files, custom agents, slash commands, output styles,
+# hooks, plugins and skills. Writable: ~/.claude.json (OAuth / account
+# state, bound as its own file), .credentials.json, projects/
+# (transcripts), todos/, history, logs.
+_CLAUDE_CLIENT_CONTROLS=(
+    settings.json settings.local.json
+    CLAUDE.md AGENTS.md RTK.md
+    agents commands hooks output-styles plugins skills
+)
+# Codex (~/.codex): config.toml (model, MCP servers, notify commands,
+# project trust), hooks, global instructions, exec-policy rules, custom
+# prompts, agents, plugins and skills. Writable: auth.json,
+# history.jsonl, sessions/, log/, cache.
+_CODEX_CLIENT_CONTROLS=(
+    config.toml config.json hooks.json
+    AGENTS.md AGENTS.override.md
+    agents hooks plugins prompts rules skills
+)
+# Antigravity (~/.gemini; also read by Gemini CLI): settings, hooks, MCP
+# servers, global rules and prompts, workflows, sidecars, custom agents,
+# plugins and skills. Writable: antigravity-cli/ OAuth token,
+# conversation databases, brain/, conversations/, presence, cache and
+# logs; config/projects (agy's per-project registry) is runtime state too.
+_AGY_CLIENT_CONTROLS=(
+    antigravity-cli/settings.json antigravity-cli/hooks.json
+    config/config.json config/mcp_config.json config/hooks.json
+    config/workflows.json config/AGENTS.md config/GEMINI.md
+    config/agents config/global_workflows config/plugins config/rules
+    config/sidecars config/skills config/workflows
+    jetski/sidecars
+    AGENTS.md GEMINI.md settings.json commands extensions
+)
+# Copilot (~/.copilot): config.json (trusted folders, allowed URLs),
+# settings.json (incl. user-level hooks), MCP servers, global
+# instructions, custom agents, hooks, plugins and skills. Writable:
+# session-state/, history, logs (~/.local/share/copilot) and the
+# editor-plugin OAuth tokens in ~/.config/github-copilot (hosts.json,
+# apps.json); only that dir's config.json is a control.
+_COPILOT_CLIENT_CONTROLS=(
+    config.json settings.json mcp-config.json
+    copilot-instructions.md AGENTS.md
+    agents hooks installed-plugins plugins skills
+)
+_COPILOT_GH_CLIENT_CONTROLS=(config.json)
+
+# Bind one client config directory RW at its standard path. A symlinked
+# path gets the shared config-symlink guard (target under $HOME, outside
+# credential dirs) and is bound from its resolved source. A missing path
+# is skipped, unless REQUIRED is non-empty: then it is created so the
+# first run can initialize it. Prints an ERROR and returns 1 on refusal.
+# Args: PATH [REQUIRED]
+_wrapper_bind_config_dir() {
+    local p="${1}" required="${2:-}" src
+    _wrapper_check_config_symlink "${p}" || return 1
+    if [[ -e "${p}" && ! -d "${p}" ]]; then
+        echo "ERROR: ${p} exists but is not a directory. Move or remove it before launching." >&2
+        return 1
+    fi
+    if [[ ! -e "${p}" ]]; then
+        [[ -n "${required}" ]] || return 0
+        if [[ -L "${p}" ]] || ! mkdir -p "${p}"; then
+            echo "ERROR: failed to create ${p}" >&2
+            return 1
+        fi
+    fi
+    if ! src="$(_realpath "${p}")" || [[ -z "${src}" ]]; then
+        echo "ERROR: cannot resolve ${p}" >&2
+        return 1
+    fi
+    _wrapper_add_bind "${src}" "${p}"
+}
+
+# Same for a single config file (e.g. ~/.claude.json): missing is skipped,
+# never created; a non-regular file or an unsafe symlink refuses.
+# Args: PATH
+_wrapper_bind_config_file() {
+    local p="${1}" src
+    _wrapper_check_config_symlink "${p}" || return 1
+    [[ -e "${p}" ]] || return 0
+    if [[ ! -f "${p}" ]]; then
+        echo "ERROR: ${p} exists but is not a regular file. Move or remove it before launching." >&2
+        return 1
+    fi
+    if ! src="$(_realpath "${p}")" || [[ -z "${src}" ]]; then
+        echo "ERROR: cannot resolve ${p}" >&2
+        return 1
+    fi
+    _wrapper_add_bind "${src}" "${p}"
+}
+
+# ===== OTHER AGENTS (AI_SANDBOX_MOUNT_ALL_AGENTS) =====
+# Agent ids every wrapper knows; the CLI command equals the id.
+_WRAPPER_AGENT_IDS="claude codex agy copilot"
+
+# Print the host path of agent ID's CLI (PATH lookup), or return 1.
+_wrapper_agent_binary() {
+    type -P "${1}" 2>/dev/null
+}
+
+# Config paths of agent ID's DEFAULT profile, relative to $HOME, one per
+# line ("f:" marks a file). Named accounts (CLAUDE_ACCOUNT, ...) belong to
+# the agent's own wrapper and are never mounted here.
+_wrapper_agent_config_paths() {
+    case "${1}" in
+        claude)  printf '%s\n' .claude f:.claude.json ;;
+        codex)   printf '%s\n' .codex ;;
+        agy)     printf '%s\n' .gemini ;;
+        copilot) printf '%s\n' .copilot .config/github-copilot .local/share/copilot ;;
+        *) return 1 ;;
+    esac
+}
+
+# Mount agent ID's default profile for a session of ANOTHER agent: every
+# config path that exists on the host is bound RW at its standard path
+# (nothing is created), then the agent's persistent controls are kept
+# read-only exactly as its own wrapper does (_wrapper_protect_client_controls,
+# so AI_SANDBOX_ALLOW_SETTINGS applies too). Managed skills are not synced
+# into the other profile (no host writes for an agent that is not running).
+# Returns 1 (after an ERROR) when a path is refused.
+_wrapper_bind_other_agent() {
+    local id="${1}" rel
+    while IFS= read -r rel; do
+        [[ -n "${rel}" ]] || continue
+        if [[ "${rel}" == f:* ]]; then
+            _wrapper_bind_config_file "${HOME}/${rel#f:}" || return 1
+        else
+            _wrapper_bind_config_dir "${HOME}/${rel}" || return 1
+        fi
+    done <<<"$(_wrapper_agent_config_paths "${id}")"
+    case "${id}" in
+        claude)
+            _wrapper_protect_client_controls "${id}" "${HOME}/.claude" "${HOME}/.claude" \
+                "${_CLAUDE_CLIENT_CONTROLS[@]}" || return 1 ;;
+        codex)
+            _wrapper_protect_client_controls "${id}" "${HOME}/.codex" "${HOME}/.codex" \
+                "${_CODEX_CLIENT_CONTROLS[@]}" || return 1 ;;
+        agy)
+            _wrapper_protect_client_controls "${id}" "${HOME}/.gemini" "${HOME}/.gemini" \
+                "${_AGY_CLIENT_CONTROLS[@]}" || return 1 ;;
+        copilot)
+            _wrapper_protect_client_controls "${id}" "${HOME}/.copilot" "${HOME}/.copilot" \
+                "${_COPILOT_CLIENT_CONTROLS[@]}" || return 1
+            _wrapper_protect_client_controls "${id}" "${HOME}/.config/github-copilot" \
+                "${HOME}/.config/github-copilot" "${_COPILOT_GH_CLIENT_CONTROLS[@]}" || return 1 ;;
+    esac
+    return 0
+}
+
+# Returns 0 when WRAPPER_FLAGS already holds a read-only bind of PATH.
+_wrapper_has_ro_bind() {
+    local i
+    for (( i = 0; i < ${#WRAPPER_FLAGS[@]}; i++ )); do
+        [[ "${WRAPPER_FLAGS[i]}" == "--ro-bind" && "${WRAPPER_FLAGS[i+1]:-}" == "${1}" ]] && return 0
+    done
+    return 1
+}
+
+# AI_SANDBOX_MOUNT_ALL_AGENTS=1: mount every other installed agent so it
+# can be run from inside this session. The current agent
+# (AI_WRAPPER_AGENT_ID) is skipped: its own binder already bound it, with
+# its account selection. An agent with neither a CLI on the host PATH nor
+# any default config path is skipped. A CLI in ~/.local/bin (not on the
+# sandbox's default binds) gets ~/.local/bin bound read-only once, as the
+# agy wrapper does for itself; a CLI elsewhere under $HOME (other than
+# ~/bin on Linux) only WARNs. A CLI outside $HOME (/usr/bin, Homebrew)
+# is already visible.
+# Returns 1 when a path is refused.
+_wrapper_bind_other_agents() {
+    [[ "${AI_SANDBOX_MOUNT_ALL_AGENTS:-0}" == "1" ]] || return 0
+    local self="${AI_WRAPPER_AGENT_ID:-}" id bin rel found mounted="" before
+    local local_bin="${HOME}/.local/bin"
+    for id in ${_WRAPPER_AGENT_IDS}; do
+        [[ "${id}" == "${self}" ]] && continue
+        bin="$(_wrapper_agent_binary "${id}")" || bin=""
+        found=""
+        while IFS= read -r rel; do
+            rel="${rel#f:}"
+            [[ -n "${rel}" && ( -e "${HOME}/${rel}" || -L "${HOME}/${rel}" ) ]] && found=1
+        done <<<"$(_wrapper_agent_config_paths "${id}")"
+        if [[ -z "${bin}" && -z "${found}" ]]; then
+            [[ "${AI_SANDBOX_DEBUG:-0}" == "1" ]] && echo_log "DEBUG" "AI_SANDBOX_MOUNT_ALL_AGENTS: ${id} not installed; skipped"
+            continue
+        fi
+        before=${#WRAPPER_FLAGS[@]}
+        if ! _wrapper_bind_other_agent "${id}"; then
+            echo_log "ERROR" "AI_SANDBOX_MOUNT_ALL_AGENTS: refusing to mount ${id}'s profile (see above). Fix the path or turn the setting off."
+            return 1
+        fi
+        (( ${#WRAPPER_FLAGS[@]} > before )) && mounted="${mounted:+${mounted} }${id}"
+        # ~/bin is mounted (read-only by default) by the Linux backend only.
+        case "${bin}" in
+            "${local_bin}"/*)
+                _wrapper_has_ro_bind "${local_bin}" || _wrapper_add_ro_bind "${local_bin}"
+                continue ;;
+            "${HOME}/bin"/*)
+                [[ "${_wrapper_os}" != "Darwin" ]] && continue ;;
+            "${HOME}"/*) ;;
+            *) continue ;;
+        esac
+        echo_log "WARN" "AI_SANDBOX_MOUNT_ALL_AGENTS: ${id} is installed at ${bin}, which the sandbox does not mount; its profile is mounted but the CLI may not run inside the sandbox."
+    done
+    [[ -n "${mounted}" ]] && echo_log "WARN" "AI_SANDBOX_MOUNT_ALL_AGENTS=1: mounted the profiles of: ${mounted}. Their logins and session state are readable and writable in this sandbox; their settings, skills and hooks stay read-only unless AI_SANDBOX_ALLOW_SETTINGS=1."
+    return 0
+}
+
+# ===== SHARED AI FOLDER (AI_SANDBOX_SHARED_DIR) =====
+# OWNER-ACCEPTED EXCEPTION (docs/owner-accepted-exceptions.md, "Shared AI
+# folder is read-write and on by default"; reasoning in
+# docs/security-concerns.md S-σ): one plain, non-git folder (default
+# ~/.ai-shared, override AI_SHARED_DIR) is bound read-write in every
+# session of every client, on by default, so retros and proposed skill
+# changes survive the session. Committing them stays a host-side step.
+# The folder is validated before every bind; a folder that fails a check
+# is skipped with a WARN (never bound or created) and the launch goes on.
+_WRAPPER_SHARED_DIR_SUBDIRS="retros skill-patches"
+# Default folder name directly under $HOME. The one dotfile dir the checks
+# accept (exactly $HOME/<name>, nothing inside or beside another dot-dir).
+_WRAPPER_SHARED_DIR_DEFAULT_NAME=".ai-shared"
+
+# Pure string checks on a shared-folder path P (logical, as configured, or
+# resolved) against HOME (the same form). Prints the reason and returns 1
+# when P is not a dedicated directory strictly under HOME: HOME itself or
+# outside it, a ".." component, a dotfile dir or a system location
+# (_sandbox_sensitive_dir_kind; exactly HOME/.ai-shared, the default, is
+# the one dotfile dir allowed), in, at or above a credential, host-
+# executed or broad location (_wrapper_home_location_denied), or in or at
+# the deployed wrapper tree ~/ai-wrapper. Args: P HOME
+_wrapper_shared_dir_path_ok() {
+    local p="${1%/}" home="${2%/}" kind entry
+    if [[ -z "${home}" ]]; then
+        echo "\$HOME is unresolved"; return 1
+    fi
+    case "/${p}/" in
+        */../*|*/./*) echo "the path has a '.' or '..' component"; return 1 ;;
+    esac
+    if [[ "${p}" == "${home}" ]]; then
+        echo "it is \$HOME itself"; return 1
+    fi
+    if [[ "${p}" != "${home}"/* ]]; then
+        echo "it is not under \$HOME (${home})"; return 1
+    fi
+    if [[ "${p}" != "${home}/${_WRAPPER_SHARED_DIR_DEFAULT_NAME}" ]] \
+            && kind="$(_sandbox_sensitive_dir_kind "${p}" "${home}")"; then
+        echo "it is a sensitive location (${kind}: a dotfile dir under \$HOME or a system dir)"; return 1
+    fi
+    if entry="$(_wrapper_home_location_denied "${p}" "${home}")"; then
+        echo "it is in, at or above ${home}/${entry#* } (credential, host-executed or broad location)"; return 1
+    fi
+    if [[ "${p}" == "${home}/ai-wrapper" || "${p}" == "${home}/ai-wrapper"/* ]]; then
+        echo "it is in the deployed wrapper tree ${home}/ai-wrapper"; return 1
+    fi
+    return 0
+}
+
+# Prints the reason and returns 1 when DIR (resolved) or an ancestor up to
+# and including HOME has a .git entry: DIR is or lies inside a git
+# repository. Args: DIR RESOLVED_HOME
+_wrapper_shared_dir_no_git_above() {
+    local cur="${1%/}" home="${2%/}"
+    while :; do
+        if [[ -e "${cur}/.git" || -L "${cur}/.git" ]]; then
+            echo "it is or is inside a git repository (${cur}/.git)"; return 1
+        fi
+        [[ "${cur}" == "${home}" || "${cur}" != "${home}"/* ]] && break
+        cur="${cur%/*}"
+    done
+    return 0
+}
+
+# Checks on the resolved, existing shared folder DIR (Args: DIR
+# RESOLVED_HOME). Prints the reason and returns 1 when DIR is not a real
+# directory owned by this user, is a git work tree or git dir, lies inside
+# one (a .git entry in DIR or an ancestor up to and including HOME),
+# contains one (a .git entry anywhere below it), or one of its standard
+# subdirs is a symlink or not a directory (host-side skills write there).
+_wrapper_shared_dir_tree_ok() {
+    local dir="${1%/}" home="${2%/}" hit sub
+    if [[ -L "${dir}" || ! -d "${dir}" ]]; then
+        echo "it is not a resolved directory"; return 1
+    fi
+    if [[ ! -O "${dir}" ]]; then
+        echo "it is not owned by you"; return 1
+    fi
+    if [[ -f "${dir}/HEAD" && -d "${dir}/objects" && -d "${dir}/refs" ]]; then
+        echo "it looks like a git dir"; return 1
+    fi
+    _wrapper_shared_dir_no_git_above "${dir}" "${home}" || return 1
+    hit="$(find "${dir}" -name .git -print 2>/dev/null | head -n 1)"
+    if [[ -n "${hit}" ]]; then
+        echo "it contains a git repository (${hit}); remove it, the shared folder must stay a plain folder"; return 1
+    fi
+    for sub in ${_WRAPPER_SHARED_DIR_SUBDIRS}; do
+        if [[ -L "${dir}/${sub}" || ( -e "${dir}/${sub}" && ! -d "${dir}/${sub}" ) ]]; then
+            echo "${dir}/${sub} is a symlink or not a directory"; return 1
+        fi
+    done
+    return 0
+}
+
+# Bind the shared AI folder read-write and pass its path to the session as
+# AI_SHARED_DIR. No-op when AI_SANDBOX_SHARED_DIR is not 1 (unset/empty =
+# the catalog default, on). The folder (default ~/.ai-shared, or
+# AI_SHARED_DIR; a leading ~ is expanded) is checked as configured, created
+# 0700 with retros/ and skill-patches/ when missing, then checked again at
+# its resolved path, which is what is bound and exported. When a check
+# fails it WARNs with the reason, binds and creates nothing, unsets
+# AI_SHARED_DIR (so no allowlist can pass the unsafe path in) and returns
+# 0 so the launch continues without the shared folder.
+# Call after _preset_autosave: AI_SANDBOX_PASS_ENV is a saved setting.
+_wrapper_bind_shared_dir() {
+    local tag="[${AI_AGENT_COMMAND:-ai-wrapper}]"
+    [[ "${AI_SANDBOX_SHARED_DIR:-1}" == "1" ]] || return 0
+    local raw raw_home home resolved reason sub parent
+    raw_home="${HOME%/}"
+    home="$(_realpath "${HOME}")" || home="${raw_home}"
+    home="${home%/}"
+    raw="${AI_SHARED_DIR:-${raw_home}/${_WRAPPER_SHARED_DIR_DEFAULT_NAME}}"
+    raw="${raw/#\~/${raw_home}}"
+    raw="${raw%/}"
+    local fix="Launching without the shared folder (not bound, AI_SHARED_DIR not set). Fix or remove it, point AI_SHARED_DIR at a dedicated plain folder under \$HOME, or set AI_SANDBOX_SHARED_DIR=0 (s) Settings) to silence this."
+    if [[ "${raw}" != /* ]]; then
+        echo_log "WARN" "${tag} Shared AI folder '${raw}' is not an absolute path. ${fix}"
+        unset AI_SHARED_DIR
+        return 0
+    fi
+    if ! reason="$(_wrapper_shared_dir_path_ok "${raw}" "${raw_home}")" \
+            && ! reason="$(_wrapper_shared_dir_path_ok "${raw}" "${home}")"; then
+        echo_log "WARN" "${tag} Skipping shared AI folder ${raw}: ${reason}. ${fix}"
+        unset AI_SHARED_DIR
+        return 0
+    fi
+    if [[ ! -e "${raw}" && ! -L "${raw}" ]]; then
+        # Never create it inside a git repository or under a symlink to an
+        # unsafe place: check the nearest existing ancestor first.
+        parent="${raw%/*}"
+        while [[ -n "${parent}" && ! -e "${parent}" && ! -L "${parent}" ]]; do
+            parent="${parent%/*}"
+        done
+        if ! parent="$(_realpath "${parent:-/}")" || [[ -z "${parent}" || ! -d "${parent}" ]]; then
+            echo_log "WARN" "${tag} Cannot create shared AI folder ${raw}: its parent does not resolve to a directory. ${fix}"
+            unset AI_SHARED_DIR
+            return 0
+        fi
+        parent="${parent%/}"
+        if { [[ "${parent}" != "${home}" ]] && ! reason="$(_wrapper_shared_dir_path_ok "${parent}" "${home}")"; } \
+                || ! reason="$(_wrapper_shared_dir_no_git_above "${parent}" "${home}")"; then
+            echo_log "WARN" "${tag} Not creating shared AI folder ${raw}: its existing parent ${parent} fails a check (${reason}). ${fix}"
+            unset AI_SHARED_DIR
+            return 0
+        fi
+        if ! ( umask 077 && mkdir -p -- "${raw}" ) 2>/dev/null; then
+            echo_log "WARN" "${tag} Cannot create shared AI folder ${raw}. ${fix}"
+            unset AI_SHARED_DIR
+            return 0
+        fi
+    fi
+    if ! resolved="$(_realpath "${raw}")" || [[ -z "${resolved}" ]]; then
+        echo_log "WARN" "${tag} Shared AI folder ${raw} does not resolve (dangling symlink, loop or unreadable). ${fix}"
+        unset AI_SHARED_DIR
+        return 0
+    fi
+    resolved="${resolved%/}"
+    if ! reason="$(_wrapper_shared_dir_path_ok "${resolved}" "${home}")" \
+            || ! reason="$(_wrapper_shared_dir_tree_ok "${resolved}" "${home}")"; then
+        [[ "${resolved}" == "${raw}" ]] || reason="${reason} (resolves to ${resolved})"
+        echo_log "WARN" "${tag} Skipping shared AI folder ${raw}: ${reason}. ${fix}"
+        unset AI_SHARED_DIR
+        return 0
+    fi
+    for sub in ${_WRAPPER_SHARED_DIR_SUBDIRS}; do
+        [[ -d "${resolved}/${sub}" ]] && continue
+        if ! ( umask 077 && mkdir -- "${resolved}/${sub}" ) 2>/dev/null; then
+            echo_log "WARN" "${tag} Cannot create ${resolved}/${sub}. ${fix}"
+            unset AI_SHARED_DIR
+            return 0
+        fi
+    done
+    _wrapper_add_bind "${resolved}"
+    # stat()-only grants on its ancestors below $HOME (Seatbelt only).
+    parent="${resolved%/*}"
+    while [[ -n "${parent}" && "${parent}" != "${home}" && "${parent}" != "/" ]]; do
+        _wrapper_add_meta_bind "${parent}"
+        parent="${parent%/*}"
+    done
+    export AI_SHARED_DIR="${resolved}"
+    _sandbox_pass_env_add AI_SHARED_DIR
+    return 0
+}
+
 # Bind-list flags that the interactive Settings sub-menu can toggle
 # need to be evaluated AFTER the menu — otherwise enabling them via
 # `s)` has no effect (WRAPPER_FLAGS is frozen by then). The shared
 # wrapper re-reads env-passthrough gates inside run_sandboxed_agent
 # at exec time, so those keep working; this function covers only the
-# bind-list side. Callers exit on a non-zero return (no step refuses the
-# launch today).
+# bind-list side. Callers exit on a non-zero return: a refused
+# AI_SANDBOX_MOUNT_ALL_AGENTS path (an unsafe shared AI folder is
+# skipped with a WARN and never refuses the launch).
 _apply_post_menu_binds() {
     # The git dir of a linked worktree or submodule checkout (outside
     # WORKDIR). No setting gates it; it runs here so every wrapper gets it
     # from one call site.
     _wrapper_bind_git_common_dir
+
+    # Shared AI folder (AI_SANDBOX_SHARED_DIR, on by default).
+    _wrapper_bind_shared_dir
 
     # GitLab CLI (glab) on-disk credentials. AI_SANDBOX_PASS_GITLAB
     # already propagates GITLAB_TOKEN / CI_JOB_TOKEN env vars; when
@@ -814,6 +1215,9 @@ _apply_post_menu_binds() {
             [[ -d "${_glab_dir}" ]] && _wrapper_add_ro_bind "${_glab_dir}"
         done
     fi
+
+    # Other installed agents' default profiles (AI_SANDBOX_MOUNT_ALL_AGENTS).
+    _wrapper_bind_other_agents || return 1
     return 0
 }
 
@@ -873,6 +1277,7 @@ _AI_SETTINGS_LIST=(
     "AI_SANDBOX_EXTRA_RW_DIRS|str||yellow|Extra read-write bind directories|Comma-separated absolute paths granted RW inside the sandbox (in addition to WORKDIR), at their resolved path. Missing entries WARN and are skipped; an entry that does not resolve to a directory refuses the launch. Use when: the task must write outside WORKDIR, e.g. a sibling repo changed together with this one or a shared build output dir.|additional"
     "AI_SANDBOX_EXTRA_RO_DIRS|str||yellow|Extra read-only bind directories|Comma-separated absolute paths granted RO inside the sandbox, at their resolved path. Missing entries WARN and are skipped; an entry that does not resolve to a directory refuses the launch. Use when: the agent must read material outside WORKDIR without changing it, e.g. another checkout, an SDK, docs or datasets.|additional"
     "AI_SANDBOX_ALLOW_ANDROID|bool|0|yellow|Share ~/Android (read-write)|Binds ~/Android RW (Android SDK, emulator images, debug keystores). The agent can change SDK tools the host runs later. Off: ~/Android is not visible inside the sandbox. Use when: building or testing Android apps (gradle, adb, the emulator) from the sandbox.|additional|linux"
+    "AI_SANDBOX_SHARED_DIR|bool|1|yellow|Shared AI folder (~/.ai-shared, read-write)|On by default. Binds one plain, non-git folder RW in every session of every client and workdir: ~/.ai-shared, or the path in AI_SHARED_DIR (another dedicated folder under \$HOME, outside dotfile dirs and git repositories). Created 0700 with retros/ and skill-patches/ when missing; the session finds its path in AI_SHARED_DIR. session-retro saves reports there and retro-aggregate leaves skill patches there, to review and commit on the host. What one session writes there, later sessions can read and change. A folder that fails a check is skipped with a WARN (the session runs without it). Off: no shared folder; retros stay in the client profile and are lost with the session. Use when: on unless a session must neither read nor leave notes for other sessions, e.g. an untrusted repo; turn it off then.|additional"
     "AI_SANDBOX_PROFILE|path||red|Custom sandbox profile override|Path to a custom SBPL file. Default: ai_wrapper_data/claude_wrapper.sb. Set only if you have a custom restrictions file. Use when: you maintain your own SBPL restrictions, e.g. a stricter profile for untrusted repos.|additional|darwin"
     "AI_SANDBOX_PROFILE_TRUST_ME|bool|0|red|Skip safety check on custom profile|Bypasses the (version 1) + (deny default) validation. Set only if your profile intentionally relaxes the sandbox. Use when: your reviewed custom profile is deliberately permissive and fails that check.|additional|darwin"
 
@@ -893,6 +1298,7 @@ _AI_SETTINGS_LIST=(
     "AI_SANDBOX_PASS_AWS|bool|0|red|Share AWS credentials + ~/.aws|Passes all AWS_* env vars and RO-grants ~/.aws — agent has full AWS account access. Use when: the agent runs the aws CLI, terraform or SDK code against your AWS account.|credentials"
     "AI_SANDBOX_PASS_GH|bool|0|red|Share GitHub token|Passes GITHUB_TOKEN / GH_TOKEN; agent can push to your repos. Use when: the agent uses gh (PRs, issues, releases) or pushes to GitHub over HTTPS.|credentials"
     "AI_SANDBOX_PASS_GITLAB|bool|0|red|Share GitLab token + glab config|Passes GITLAB_TOKEN / CI_JOB_TOKEN env vars AND ${_ai_gitlab_bind_note} so glab reads its on-disk token. Agent can push to your repos. Also lets the egress proxy reach the GitLab hosts named by GITLAB_HOST / GL_HOST and glab's config.yml (hosts: and api_host:; gitlab.com excluded) when they resolve to private LAN addresses. Use when: the agent uses glab or pushes to GitLab over HTTPS.|credentials"
+    "AI_SANDBOX_MOUNT_ALL_AGENTS|bool|0|red|Mount all other agents (profiles + CLIs)|Also mounts the default profiles of the other installed agents (Claude ~/.claude + ~/.claude.json, Codex ~/.codex, Antigravity ~/.gemini, Copilot ~/.copilot, ~/.config/github-copilot, ~/.local/share/copilot) read-write, and ~/.local/bin read-only when one of their CLIs lives there, so this session can run them. Their logins and session state become readable and writable by the agent; their settings, skills and hooks stay read-only as in their own wrapper. Named account profiles are not mounted; only paths that exist are, nothing is created. Off: only this wrapper's own agent profile is mounted. Use when: the agent should call another agent CLI from inside the session, e.g. claude asking codex or agy for a second opinion.|credentials"
     "AI_SANDBOX_PASS_OPENAI|bool|0|red|Share OpenAI credentials|Passes all OPENAI_* env vars (advanced). Use when: code the agent runs (tests, scripts, evals) calls the OpenAI API with your key.|credentials"
     "AI_SANDBOX_ALLOW_KEYCHAIN|bool|0|red|Allow macOS Keychain access|Grants RW on ~/Library/Keychains and lookups of the SecurityServer / securityd keychain daemons and secd (com.apple.securityd.xpc, the Data Protection keychain). The agent can then read (and add or change) any keychain item whose access list lets the calling program in without a prompt. Off: keychain-backed logins (Claude Code keeps its OAuth login in the Keychain) fail inside the sandbox; pass the credential through an env var (e.g. CLAUDE_CODE_OAUTH_TOKEN) instead. Use when: a client must use its Keychain login and you cannot pass a token, or a tool needs Keychain items (e.g. git credential-osxkeychain).|credentials|darwin"
 
@@ -1384,6 +1790,9 @@ _preset_warn_restored() {
         *) return 0 ;;
     esac
     [[ -z "${val}" || "${val}" == "${_set_default}" ]] && return 0
+    # A bool that is on by default (AI_SANDBOX_SHARED_DIR) restored to 0
+    # removes access; nothing was relaxed.
+    [[ "${_set_type}" == "bool" && "${_set_default}" == "1" && "${val}" == "0" ]] && return 0
     if [[ "${key}" == "AI_SANDBOX_ALLOW_SETTINGS" ]]; then
         echo "  WARN: ${tag} Restored AI_SANDBOX_ALLOW_SETTINGS=1 from the saved preset: client settings, skills and plugins will be writable by the agent (set AI_SANDBOX_ALLOW_SETTINGS=0 at launch or toggle it in s) Settings to protect them)." >&2
         return 0

@@ -102,17 +102,9 @@ _codex_list_account_profiles() {
 }
 
 # ===== PERSISTENT CONTROLS (#48 / #87) =====
-# Paths under the profile dir that every later Codex session loads:
-# config.toml (model, MCP servers, notify commands, project trust),
-# hooks, global instructions, exec-policy rules, custom prompts, agents,
-# plugins and skills. _bind_codex_account keeps the ones present at launch
-# read-only via _wrapper_protect_client_controls. Session state stays
-# writable: auth.json, history.jsonl, sessions/, log/, cache.
-_CODEX_CLIENT_CONTROLS=(
-    config.toml config.json hooks.json
-    AGENTS.md AGENTS.override.md
-    agents hooks plugins prompts rules skills
-)
+# _bind_codex_account keeps the paths in _CODEX_CLIENT_CONTROLS (defined
+# in ai_wrapper_lib.bash, shared with AI_SANDBOX_MOUNT_ALL_AGENTS) that
+# exist at launch read-only via _wrapper_protect_client_controls.
 
 # Resolve CODEX_ACCOUNT to the profile dir and append its bind (at
 # ~/.codex) and the read-only persistent controls to WRAPPER_FLAGS. Must run AFTER _preset_autoload and the menu

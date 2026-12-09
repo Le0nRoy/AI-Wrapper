@@ -8,7 +8,8 @@ description: >
   request additional analysis), and notable patterns. For each "didn't
   go well" item, proposes a concrete fix — new skill, update to an
   existing skill, or a memory to save. Saves each report under
-  <agent home>/retros/; does not modify skills or memory itself.
+  $AI_SHARED_DIR/retros/ when set (else <agent home>/retros/); does not
+  modify skills or memory itself.
   Cross-session aggregation is the separate `retro-aggregate` skill.
   Trigger: /session-retro, "do a retro", "session retro", "retro this
   session", "retro the <topic> part".
@@ -122,13 +123,23 @@ execute and invokes the follow-up work separately.
 
 ## Saving the Report
 
-After printing the retro, save it to
-`<agent home>/retros/<YYYY-MM-DD>-<slug>.md` (slug: kebab-case session
-title or topic, ≤ 6 words; add `-2` on collision). `<agent home>` is the
-client's own config dir (`~/.claude`, `~/.codex`, …): sandboxed agents
-can write there but not to a shared `~/.agents`. `retro-aggregate` reads
-every readable `~/.*/retros/`, so this file format is the contract
-between the two skills. Body = the report as printed. Frontmatter:
+After printing the retro, save it (slug: kebab-case session title or
+topic, ≤ 6 words; add `-2` on collision):
+
+1. `$AI_SHARED_DIR` set and a writable directory (the sandbox wrapper's
+   shared AI folder, default `~/.ai-shared`; it survives the session) →
+   `$AI_SHARED_DIR/retros/<YYYY-MM-DD>-<agent>-<slug>.md`, `<agent>` =
+   the client (`claude`, `codex`, `agy`, `copilot`). On the host with
+   the variable unset, use `~/.ai-shared/retros/` if that folder exists.
+2. Otherwise `<agent home>/retros/<YYYY-MM-DD>-<slug>.md`. `<agent
+   home>` is the client's own config dir (`~/.claude`, `~/.codex`, …).
+   In a sandbox without the shared folder this file is lost when the
+   session closes; say so in the report.
+
+Never run git in the shared folder; it is a plain folder. Tell the user
+the path you saved to. `retro-aggregate` reads both locations, so this
+file format is the contract between the two skills. Body = the report
+as printed. Frontmatter:
 
 ```yaml
 ---
@@ -196,7 +207,7 @@ Read the whole session (or the named slice) before writing anything.
 ## What This Skill Does Not Do
 
 - No skill edits, no commits, no memory writes; the only files it
-  writes are under `<agent home>/retros/`.
+  writes are retro reports (see "Saving the Report").
 - No further codebase investigation — works from the transcript.
 - No cross-session work — that is `retro-aggregate`.
 - Does not chain into skill creation. The user does that afterward.

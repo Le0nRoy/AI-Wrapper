@@ -7,7 +7,8 @@ description: >
   missing retro run in a live session, dedupes and scores proposals,
   verifies their status against current skill and memory files, and
   renders one table with a problem column for decisions. After
-  approval, applies changes on fresh branches and hands off to
+  approval, applies changes on fresh branches (from a sandbox: leaves
+  skill patches in the shared AI folder for the host) and hands off to
   skill-sync. Trigger: /retro-aggregate, "aggregate retros", "batched
   retro", "weekly retro", "retro sessions with <prefix>", "sessions
   pending retro", "merge retro proposals".
@@ -18,14 +19,27 @@ description: >
 Turn many per-session retros into one backlog the user can decide on
 row by row, then carry out those decisions. The per-session report and
 its file format belong to `session-retro`; this skill only reads that
-contract (`<agent home>/retros/*.md`, frontmatter `proposals[]`,
-`aggregated:`).
+contract (`$AI_SHARED_DIR/retros/*.md` and `<agent home>/retros/*.md`,
+frontmatter `proposals[]`, `aggregated:`).
+
+**Shared AI folder.** `$AI_SHARED_DIR` (set by the sandbox wrapper,
+default `~/.ai-shared`; on the host with the variable unset, use
+`~/.ai-shared` if it exists) is a plain read-write folder that survives
+sandboxed sessions: `retros/` holds their reports, `skill-patches/`
+holds skill changes a sandbox could not commit. Never run git inside
+it.
 
 Do **not** auto-invoke. The user decides when to aggregate.
 
 ## 1. Collect
 
-Input, first match wins:
+On the host, first list pending skill patches (`skill-patches/*/` of
+the shared folder, not `applied/`) with their README summary and offer
+to apply them (step 5, "Pending skill patches").
+
+Saved retros are read from the shared folder's `retros/` and from every
+readable `~/.*/retros/` (which also matches `~/.ai-shared/retros/`; read
+each file once). Input, first match wins:
 
 - Named files → those.
 - `since <date>` → saved retros with `date` ≥ it.
@@ -119,9 +133,27 @@ proposed change, and a recommendation (approve, decline, or retarget).
 - **Shared-repo hygiene.** No personal paths or memory-file
   references. Follow the file's character set convention. Bump plugin
   versions where installs depend on them.
-- **Blocked writes** (sandbox / permissions): stage the edits in the
-  scratchpad and give the user one copy command. Don't try other
-  routes around the block.
+- **Blocked writes** (sandbox / permissions: the source repo is not
+  writable or git cannot commit): with a writable `$AI_SHARED_DIR`,
+  write one patch dir per skill,
+  `$AI_SHARED_DIR/skill-patches/<YYYY-MM-DD>-<skill>/`, holding the
+  edited full copy of the skill (`<skill>/`), `patch.diff` (unified
+  diff from the copy you read, paths relative to the source repo root,
+  e.g. `a/dot_agents/skills/<skill>/SKILL.md`), and `README.md`: skill,
+  source repo (path, remote, default branch), the base you diffed
+  against, row ids with change and problem, and the retro files. Tell
+  the user to run `/retro-aggregate` on the host to apply and commit
+  it. Without the shared folder, stage the edits in the scratchpad and
+  give the user one copy command. Don't try other routes around the
+  block.
+- **Pending skill patches** (host only, user approval per patch): show
+  the README and `patch.diff`. Refuse a patch dir that contains
+  symlinks (`find <dir> -type l`). In the source repo fetch, branch
+  from the latest `origin/<default>` (worktree if the checkout is
+  dirty), `git apply --check` then `git apply patch.diff`; if it no
+  longer applies, merge from the full copy by hand and show the result.
+  Then move the patch dir to `skill-patches/applied/` and add the
+  branch name to its README. Commit only when the user asks.
 - **Memory.** Persist approved memory proposals to the provider-agnostic
   `second-brain` (`${HERMES_SECOND_BRAIN_DIR:-$HOME/.hermes/second-brain}`,
   updating its `INDEX.md` and `log.md` per `RULES.md`) rather than

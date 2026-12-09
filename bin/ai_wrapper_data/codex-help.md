@@ -75,6 +75,12 @@ account profiles work on Linux only (same as the Claude wrapper).
 
 ## Also shared with the Claude wrapper
 
+- Shared AI folder (`AI_SANDBOX_SHARED_DIR`, on by default): `~/.ai-shared`
+  (or `AI_SHARED_DIR`) is bound read-write and its path passed in
+  `AI_SHARED_DIR`, so retros and skill patches survive the session;
+  commit them on the host. An unsafe folder (dotfile or credential
+  location, git repository, ...) is skipped with a WARN and the
+  session starts without it; `AI_SANDBOX_SHARED_DIR=0` turns it off.
 - Git: in a plain repo, a linked worktree (anywhere, bare repos included)
   or a submodule checkout, the git dir is bound read-write, including
   `config`, `hooks/` and `commondir`, so all git operations work. A git dir
@@ -83,6 +89,12 @@ account profiles work on Linux only (same as the Claude wrapper).
   included); otherwise a WARN is printed and git won't work.
   See `docs/owner-accepted-exceptions.md`.
 - `AI_SANDBOX_PASS_GITLAB=1` also binds the glab config read-only.
+- `AI_SANDBOX_MOUNT_ALL_AGENTS=1` (**Mount all other agents** in
+  `s) Settings`) also mounts the other installed agents' default profiles
+  read-write (their settings, skills and hooks read-only) and
+  `~/.local/bin` read-only when a CLI lives there, so this session can run
+  them. The agent can then read and use those agents' logins. See the
+  Claude wrapper help for details.
 - `AI_WRAPPER_EXTRA_PROFILE` plugins (see the Claude wrapper help,
   "Extensions via AI_WRAPPER_EXTRA_PROFILE") are loaded, including the
   `_extra_post_menu_setup` hook.

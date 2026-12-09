@@ -59,18 +59,9 @@ _claude_list_account_profiles() {
 }
 
 # ===== PERSISTENT CONTROLS (#48 / #87) =====
-# Paths under the profile dir that every later Claude session loads:
-# settings (incl. hooks and statusline commands), memory / prompt files,
-# custom agents, slash commands, output styles, hooks, plugins and skills.
-# _bind_claude_account keeps the ones present at launch read-only via
-# _wrapper_protect_client_controls. Session state stays writable:
-# ~/.claude.json (OAuth / account state, bound as its own file),
-# .credentials.json, projects/ (transcripts), todos/, history, logs.
-_CLAUDE_CLIENT_CONTROLS=(
-    settings.json settings.local.json
-    CLAUDE.md AGENTS.md RTK.md
-    agents commands hooks output-styles plugins skills
-)
+# _bind_claude_account keeps the paths in _CLAUDE_CLIENT_CONTROLS (defined
+# in ai_wrapper_lib.bash, shared with AI_SANDBOX_MOUNT_ALL_AGENTS) that
+# exist at launch read-only via _wrapper_protect_client_controls.
 
 # Resolve CLAUDE_ACCOUNT (from a persisted preset or a Settings-menu edit)
 # to the credential dir/file to bind, and append the binds to

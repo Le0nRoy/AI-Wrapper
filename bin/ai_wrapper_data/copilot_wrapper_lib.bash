@@ -30,54 +30,21 @@ _copilot_enable_unrestricted_mode() {
     export COPILOT_ASSISTED_APPROVAL=false
 }
 
-# Bind one Copilot config directory RW at its standard path. A symlinked
-# path gets the shared config-symlink guard (target under $HOME, outside
-# credential dirs) and is bound from its resolved source. Missing optional
-# paths are skipped; ~/.copilot is created so the first run can initialize
-# it. Prints an ERROR and returns 1 on refusal. Args: PATH [required]
-_copilot_bind_config_path() {
-    local p="${1}" required="${2:-}" src
-    _wrapper_check_config_symlink "${p}" || return 1
-    if [[ -e "${p}" && ! -d "${p}" ]]; then
-        echo "ERROR: ${p} exists but is not a directory. Move or remove it before launching." >&2
-        return 1
-    fi
-    if [[ ! -e "${p}" ]]; then
-        [[ -n "${required}" ]] || return 0
-        if [[ -L "${p}" ]] || ! mkdir -p "${p}"; then
-            echo "ERROR: failed to create ${p}" >&2
-            return 1
-        fi
-    fi
-    if ! src="$(_realpath "${p}")" || [[ -z "${src}" ]]; then
-        echo "ERROR: cannot resolve ${p}" >&2
-        return 1
-    fi
-    _wrapper_add_bind "${src}" "${p}"
-}
-
 # ===== PERSISTENT CONTROLS (#48 / #87) =====
-# Paths under ~/.copilot that every later Copilot session loads: config.json
-# (trusted folders, allowed URLs), settings.json (incl. user-level hooks),
-# MCP servers, global instructions, custom agents, hooks, plugins and
-# skills. Kept read-only when present at launch. Session state stays
-# writable: session-state/, history, logs (~/.local/share/copilot) and the
-# editor-plugin OAuth tokens in ~/.config/github-copilot (hosts.json,
-# apps.json); only that dir's config.json is a control.
-_COPILOT_CLIENT_CONTROLS=(
-    config.json settings.json mcp-config.json
-    copilot-instructions.md AGENTS.md
-    agents hooks installed-plugins plugins skills
-)
-_COPILOT_GH_CLIENT_CONTROLS=(config.json)
+# _COPILOT_CLIENT_CONTROLS (~/.copilot) and _COPILOT_GH_CLIENT_CONTROLS
+# (~/.config/github-copilot) are defined in ai_wrapper_lib.bash, shared
+# with AI_SANDBOX_MOUNT_ALL_AGENTS; the ones present at launch stay
+# read-only. The config dirs are bound by the shared
+# _wrapper_bind_config_dir (symlink guard, resolved source; ~/.copilot is
+# created, the optional dirs are skipped when missing).
 
 # Keep Copilot runtime state in its standard home paths, with the persistent
 # controls read-only. Must run after the menu (AI_SANDBOX_ALLOW_SETTINGS is
 # a menu setting). Returns 1 when any path is refused.
 _copilot_bind_config_dirs() {
-    _copilot_bind_config_path "${HOME}/.copilot" required || return 1
-    _copilot_bind_config_path "${HOME}/.config/github-copilot" || return 1
-    _copilot_bind_config_path "${HOME}/.local/share/copilot" || return 1
+    _wrapper_bind_config_dir "${HOME}/.copilot" required || return 1
+    _wrapper_bind_config_dir "${HOME}/.config/github-copilot" || return 1
+    _wrapper_bind_config_dir "${HOME}/.local/share/copilot" || return 1
     local copilot_dir
     copilot_dir="$(_realpath "${HOME}/.copilot" 2>/dev/null)" || copilot_dir="${HOME}/.copilot"
     _wrapper_sync_client_skills "${copilot_dir}/skills"

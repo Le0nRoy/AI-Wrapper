@@ -118,7 +118,7 @@ isolate_test_env() {
     local var
     for var in $(compgen -e); do
         case "${var}" in
-            AI_SANDBOX_*|AI_WRAPPER_*|AI_AGENT_*|*_ACCOUNT|WRAPPER_DATA_DIR| \
+            AI_SANDBOX_*|AI_WRAPPER_*|AI_AGENT_*|AI_SHARED_DIR|*_ACCOUNT|WRAPPER_DATA_DIR| \
             CLAUDE_*|ANTHROPIC_*|CODEX_*|OPENAI_*|GEMINI_*|GOOGLE_*|AGY_*| \
             ANTIGRAVITY_*|COPILOT_*|CURSOR_*|GH_*|GITHUB_*|GITLAB_*|GLAB_*| \
             CI_JOB_TOKEN|AWS_*|KUBECONFIG|DOCKER_*|SSH_AUTH_SOCK|SSH_ASKPASS| \

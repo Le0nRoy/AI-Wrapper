@@ -1231,24 +1231,10 @@ _agy_sync_profile_skills() {
 }
 
 # ===== PERSISTENT CONTROLS (#48 / #87) =====
-# Paths under the profile dir that every later Antigravity (and Gemini
-# CLI) session loads: settings, hooks, MCP servers, global rules and
-# prompts, workflows, sidecars, custom agents, plugins and skills.
-# _bind_agy_account keeps the ones present at launch read-only via
-# _wrapper_protect_client_controls, after _agy_sync_profile_skills has
-# refreshed the managed skills on the host. Session state stays writable:
-# antigravity-cli/ OAuth token, conversation databases, brain/,
-# conversations/, presence, cache and logs; config/projects (agy's
-# per-project registry) is runtime state too.
-_AGY_CLIENT_CONTROLS=(
-    antigravity-cli/settings.json antigravity-cli/hooks.json
-    config/config.json config/mcp_config.json config/hooks.json
-    config/workflows.json config/AGENTS.md config/GEMINI.md
-    config/agents config/global_workflows config/plugins config/rules
-    config/sidecars config/skills config/workflows
-    jetski/sidecars
-    AGENTS.md GEMINI.md settings.json commands extensions
-)
+# _bind_agy_account keeps the paths in _AGY_CLIENT_CONTROLS (defined in
+# ai_wrapper_lib.bash, shared with AI_SANDBOX_MOUNT_ALL_AGENTS) that exist
+# at launch read-only via _wrapper_protect_client_controls, after
+# _agy_sync_profile_skills has refreshed the managed skills on the host.
 
 # Resolve AGY_ACCOUNT to the profile dir, sync global skills, and append its
 # bind (at ~/.gemini) and the read-only persistent controls to WRAPPER_FLAGS.

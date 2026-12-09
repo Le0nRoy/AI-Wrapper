@@ -941,12 +941,13 @@ a WARN, also when restored from a preset.
 
 **Per-client inventories (#87).** Each wrapper passes its list after the
 RW profile bind and after the menu: `_CLAUDE_CLIENT_CONTROLS`
-(`claude_wrapper_lib.bash`, where `_bind_claude_account` now lives),
-`_CODEX_CLIENT_CONTROLS` (`codex_wrapper_lib.bash`),
+(`_bind_claude_account` in `claude_wrapper_lib.bash`),
+`_CODEX_CLIENT_CONTROLS` (`_bind_codex_account`),
 `_COPILOT_CLIENT_CONTROLS` / `_COPILOT_GH_CLIENT_CONTROLS`
-(`copilot_wrapper_lib.bash`; `_copilot_bind_config_dirs` moved after the
-menu) and `_AGY_CLIENT_CONTROLS` (`agy_wrapper_lib.bash`, after the
-managed-skills sync). Writable on purpose: `~/.claude.json`,
+(`_copilot_bind_config_dirs`, after the menu) and `_AGY_CLIENT_CONTROLS`
+(`_bind_agy_account`, after the managed-skills sync). The lists live in
+`ai_wrapper_lib.bash` so `AI_SANDBOX_MOUNT_ALL_AGENTS` (S-ρ) protects
+another agent's profile with the same list. Writable on purpose: `~/.claude.json`,
 `.credentials.json`, `projects/`; Codex `auth.json`, `history.jsonl`,
 `sessions/`; Copilot `session-state/`, `~/.config/github-copilot/hosts.json`
 and `apps.json`, `~/.local/share/copilot`; AGY's OAuth token,
@@ -967,6 +968,118 @@ a backend is installed), `tests/test_macos_ro_overlays.bash` (SBPL
 rendering), `tests/test_client_persistent_controls.bash` (each wrapper's
 binder; native write, replace, rename denial plus auth, session and
 WORKDIR writes for all four clients).
+
+### S-ρ — other agents' profiles in one session (OPT-IN, 2026-12, `AI_SANDBOX_MOUNT_ALL_AGENTS`)
+
+By default a wrapper mounts only its own agent's profile, so a Claude
+session cannot read Codex, Antigravity or Copilot logins.
+`AI_SANDBOX_MOUNT_ALL_AGENTS=1` (red, Credentials; default 0; in every
+wrapper's settings menu and saved in the per-workdir preset) lets one
+session run the other agent CLIs: `_apply_post_menu_binds` calls
+`_wrapper_bind_other_agents`, which, for each agent other than
+`AI_WRAPPER_AGENT_ID` whose CLI is on the host PATH or whose default
+profile exists, binds RW at their standard paths the default-profile
+paths that exist (Claude `~/.claude` + `~/.claude.json`, Codex
+`~/.codex`, AGY `~/.gemini`, Copilot `~/.copilot`,
+`~/.config/github-copilot`, `~/.local/share/copilot`), then applies that
+agent's control inventory (S-π) read-only with pins, and binds
+`~/.local/bin` read-only once when a CLI lives there. The same
+config-symlink guard (`_wrapper_check_config_symlink`, shared
+`_wrapper_bind_config_dir` / `_wrapper_bind_config_file`) and control
+checks apply; a refusal refuses the launch. Nothing is created on the host
+and no skills are synced into the other profiles. Named account profiles
+(`CODEX_ACCOUNT` etc.) are not mounted: those belong to the agent's own
+wrapper.
+
+**Trade-off.** With the setting on, the agent can read and change the
+other agents' OAuth tokens, API-key files, conversation history and
+session state (e.g. `~/.codex/auth.json`, `~/.claude/.credentials.json`,
+`~/.claude.json`, AGY's OAuth token, `~/.config/github-copilot/hosts.json`),
+and can act as those accounts. Their settings, skills, hooks and plugins
+stay read-only unless `AI_SANDBOX_ALLOW_SETTINGS=1`. No extra environment
+is passed: an agent that needs an API-key variable inside the sandbox still
+needs `AI_SANDBOX_PASS_OPENAI` / `AI_SANDBOX_PASS_ENV`; on macOS Claude's
+Keychain login still needs `AI_SANDBOX_ALLOW_KEYCHAIN` or a token. A CLI
+installed elsewhere under `$HOME` (not `~/.local/bin`, or `~/bin` on Linux)
+only gets a WARN; a CLI whose `~/.local/bin` entry is a symlink into
+another home directory is not reachable on Linux (same as the agy
+wrapper's own `~/.local/bin` bind). Tests: `tests/test_mount_all_agents.bash`.
+
+### S-σ — shared AI folder is read-write in every session (ACCEPTED, 2026-12, owner decision)
+
+**Need.** Sandboxed sessions lose everything outside WORKDIR when they
+close: the sandbox `$HOME` holds only binds, and installed skill copies
+are read-only and resynced at each launch. Retros
+(`session-retro`) and skill changes (`retro-aggregate`) made in a
+sandbox were therefore lost unless the session ran in the skill repo.
+
+**Decision (owner, on by default).** `AI_SANDBOX_SHARED_DIR` (bool,
+default `1`, every OS, category "Additional settings", yellow) binds one
+plain folder read-write in every session of every client and workdir:
+`~/.ai-shared`, or the path in `AI_SHARED_DIR`. The session gets the
+bound path in `AI_SHARED_DIR` (Linux: `--setenv` through the
+`AI_SANDBOX_PASS_ENV` allowlist after the preset is saved, so the list
+is never persisted; macOS: the same allowlist). The skills save retros
+to `retros/` and leave skill patches (full edited copy, unified diff,
+README) in `skill-patches/`; applying and committing them is a
+host-side step (`retro-aggregate` on the host). This is an exception to
+"new access defaults off" and to "use `--ro-bind`", recorded in
+`docs/owner-accepted-exceptions.md`. Off: no bind, no variable, nothing
+created.
+
+**Checks** (`_wrapper_bind_shared_dir` in `ai_wrapper_lib.bash`, run by
+`_apply_post_menu_binds` in every wrapper; any failure is a WARN with
+the reason: the folder is not bound or created, `AI_SHARED_DIR` is
+unset so no allowlist passes the unsafe path in, and the launch
+continues without the shared folder (owner decision: a bad folder must
+not block work); the WARN names `AI_SANDBOX_SHARED_DIR=0` to silence
+it):
+
+- the path as configured (leading `~` expanded) and as resolved must be
+  absolute, without `.` or `..` components, strictly under `$HOME`, not
+  a dotfile dir or system location (`_sandbox_sensitive_dir_kind`; the
+  one exception is exactly `$HOME/.ai-shared`, the default: not a path
+  inside it, not another dot-dir, and still subject to every other
+  check, so a `~/.ai-shared` symlink to `~/.ssh` is skipped), not
+  in, at or above a credential, host-executed or broad location
+  (`_wrapper_home_location_denied`: `~/.ssh`, `~/bin`, `~/.agents`,
+  `~/.config`, ...), and not in the deployed wrapper tree
+  `~/ai-wrapper`. A symlink is accepted only when its target passes;
+  the resolved path is what is bound and exported;
+- the resolved folder must be a real directory owned by the user, not
+  git-dir shaped, with no `.git` in it or any ancestor up to and
+  including `$HOME` and none anywhere below it (it stays a plain
+  folder; a repository planted there makes later launches skip the
+  folder, with a WARN, until removed); `retros/` and `skill-patches/` must not be symlinks;
+- a missing folder is created (mode 0700, with `retros/` and
+  `skill-patches/`) only after its nearest existing parent passed the
+  same location and git checks, so nothing is created inside a
+  repository or a refused location.
+
+**Why acceptable.** The folder is narrow and dedicated, holds no code
+the host runs, and is not a repository, so host git never runs hooks or
+config from it. Changes reach a skill repo only through a host session
+that shows the diff, refuses patch dirs with symlinks, and branches from
+the latest `origin/<default>`.
+
+**Residual.**
+- Cross-session channel: whatever one session writes there, every later
+  session of every client and workdir can read and change, including
+  the retros of other projects and pending patches (a session could
+  rewrite another session's patch before the host applies it). Review
+  each `patch.diff` on the host before applying; turn the setting off
+  for untrusted repositories.
+- Prompt injection: retros and patch READMEs are text a later agent
+  reads; treat them as data.
+- The checks run at launch; a symlink or repository planted during a
+  session is caught at the next launch, not before a host tool reads
+  the folder. Host skills must not follow symlinks there or run git in
+  it.
+- Tests: `tests/test_shared_ai_dir.bash` (flags, env allowlist, creation,
+  every skip case, catalog row in every wrapper on both OSes),
+  `tests/test_linux_host_binds.bash` (bwrap argv: `--bind` and
+  `--setenv AI_SHARED_DIR`, nothing when off, launch without bind or
+  variable when the folder is unsafe).
 
 ## Local bugs / brittleness
 

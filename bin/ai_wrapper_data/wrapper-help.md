@@ -119,6 +119,23 @@ The sandbox bounds *writes* — it does not bound *reads* or *network*. Be aware
   plugins and skills, GEMINI.md, AGENTS.md, settings.json, commands,
   extensions. A client command that saves one of these (e.g. Copilot
   `/login` into config.json, Claude `/model`) fails in the sandbox.
+- `AI_SANDBOX_MOUNT_ALL_AGENTS=1` — also mount the other installed
+  agents so this session can run them (e.g. `codex` or `agy` from a
+  Claude session). For each agent other than this wrapper's whose CLI is
+  on your PATH or whose default profile exists, the default-profile paths
+  that exist are bound read-write at their usual place: Claude
+  `~/.claude` and `~/.claude.json`, Codex `~/.codex`, Antigravity
+  `~/.gemini`, Copilot `~/.copilot`, `~/.config/github-copilot`,
+  `~/.local/share/copilot`. Their persistent controls (the lists under
+  `AI_SANDBOX_ALLOW_SETTINGS` above) stay read-only. `~/.local/bin` is
+  bound read-only when one of their CLIs lives there; a CLI elsewhere in
+  `$HOME` gets a WARN. Nothing is created and no skills are synced into
+  the other profiles; named account profiles (`CODEX_ACCOUNT=work`, ...)
+  are not mounted, only the default ones. A profile path that fails the
+  symlink checks refuses the launch. **Security trade-off:** the agent
+  can read and change the other agents' logins, tokens and conversation
+  history and act as those accounts. No environment variables are added;
+  API keys still need their `AI_SANDBOX_PASS_*` setting. Red banner.
 - Git works without any setting in plain repositories, linked worktrees
   (inside or outside their repository's root, on any disk, worktrees of
   bare repositories included) and submodule checkouts (nested and
@@ -167,6 +184,20 @@ The sandbox bounds *writes* — it does not bound *reads* or *network*. Be aware
   `setup_skills.bash` copies them into every client's skill directory, so a
   writable copy lets the agent rewrite skills other sessions load. Red
   banner.
+- `AI_SANDBOX_SHARED_DIR` — shared AI folder, **on by default**
+  (owner-accepted exception). Binds one plain folder read-write in every
+  session of every client: `~/.ai-shared`, or the path in
+  `AI_SHARED_DIR`. The session finds the path in `AI_SHARED_DIR`.
+  Created 0700 with `retros/` and `skill-patches/` when missing.
+  `session-retro` saves reports to `retros/`; `retro-aggregate` in a
+  sandbox leaves skill patches in `skill-patches/` and applies them on
+  the host (fresh branch, you commit). The folder is skipped with a
+  WARN (not bound or created, no `AI_SHARED_DIR`; the session still
+  starts) when it is `$HOME`, outside it, another dotfile dir (only `~/.ai-shared` itself is
+  allowed), a credential, `~/bin` or
+  `~/ai-wrapper` location (or a symlink to one), or is, contains or
+  sits inside a git repository. What one session writes there, later
+  sessions can read and change. `AI_SANDBOX_SHARED_DIR=0` turns it off.
 <!-- os:linux -->
 - `AI_SANDBOX_ALLOW_BIN_RW=1` — bind `~/bin` read-write. Off by default:
   `~/bin` is read-only, so its programs still run (it is first on the
@@ -513,6 +544,7 @@ account row exists in the Claude, Codex and AGY wrappers):
 - **Share AWS credentials + ~/.aws** (`AI_SANDBOX_PASS_AWS`): the agent runs the aws CLI, terraform or SDK code against your AWS account.
 - **Share GitHub token** (`AI_SANDBOX_PASS_GH`): the agent uses gh (PRs, issues, releases) or pushes to GitHub over HTTPS.
 - **Share GitLab token + glab config** (`AI_SANDBOX_PASS_GITLAB`): the agent uses glab or pushes to GitLab over HTTPS.
+- **Mount all other agents (profiles + CLIs)** (`AI_SANDBOX_MOUNT_ALL_AGENTS`): the agent should call another agent CLI from inside the session, e.g. claude asking codex or agy for a second opinion.
 - **Share OpenAI credentials** (`AI_SANDBOX_PASS_OPENAI`): code the agent runs (tests, scripts, evals) calls the OpenAI API with your key.
 - **Allow unrestricted network access** (`AI_SANDBOX_ALLOW_UNRESTRICTED_NET`): SSH git remotes (git@github.com:...), ssh, scp or rsync; tools that ignore http_proxy; reaching localhost dev servers or databases on the host; LAN or Tailscale hosts; raw TCP/UDP.
 - **Reach internal hosts by name through the proxy** (`AI_SANDBOX_PRIVATE_HOSTS`): the agent must reach internal HTTP(S) APIs, package mirrors, artifact registries or docs on private LAN addresses without opening unrestricted network access.
@@ -520,6 +552,7 @@ account row exists in the Claude, Codex and AGY wrappers):
 - **Share Docker client env vars + ~/.docker** (`AI_SANDBOX_PASS_DOCKER`): the docker client needs your DOCKER_HOST, contexts or registry logins, e.g. pulling private images or docker push.
 - **Account profile** (`CLAUDE_ACCOUNT`, `CODEX_ACCOUNT`, `AGY_ACCOUNT`): this session should run under another login, e.g. a work account kept in `~/.claude-work` (`~/.codex-work`, `~/.gemini-work`).
 - **Allow editing the shared agent-skill source** (`AI_SANDBOX_ALLOW_AGENTS_SKILLS_RW`): developing or editing the shared skills themselves from a session.
+- **Shared AI folder (~/.ai-shared, read-write)** (`AI_SANDBOX_SHARED_DIR`): on unless a session must neither read nor leave notes for other sessions, e.g. an untrusted repo; turn it off then.
 <!-- os:linux -->
 - **Share ~/Android (read-write)** (`AI_SANDBOX_ALLOW_ANDROID`): building or testing Android apps (gradle, adb, the emulator) from the sandbox.
 - **Allow writing ~/bin** (`AI_SANDBOX_ALLOW_BIN_RW`): the task is to add or update your own scripts in ~/bin and you review them before running them.
