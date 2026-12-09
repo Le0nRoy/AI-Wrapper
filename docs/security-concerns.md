@@ -941,12 +941,13 @@ a WARN, also when restored from a preset.
 
 **Per-client inventories (#87).** Each wrapper passes its list after the
 RW profile bind and after the menu: `_CLAUDE_CLIENT_CONTROLS`
-(`claude_wrapper_lib.bash`, where `_bind_claude_account` now lives),
-`_CODEX_CLIENT_CONTROLS` (`codex_wrapper_lib.bash`),
+(`_bind_claude_account` in `claude_wrapper_lib.bash`),
+`_CODEX_CLIENT_CONTROLS` (`_bind_codex_account`),
 `_COPILOT_CLIENT_CONTROLS` / `_COPILOT_GH_CLIENT_CONTROLS`
-(`copilot_wrapper_lib.bash`; `_copilot_bind_config_dirs` moved after the
-menu) and `_AGY_CLIENT_CONTROLS` (`agy_wrapper_lib.bash`, after the
-managed-skills sync). Writable on purpose: `~/.claude.json`,
+(`_copilot_bind_config_dirs`, after the menu) and `_AGY_CLIENT_CONTROLS`
+(`_bind_agy_account`, after the managed-skills sync). The lists live in
+`ai_wrapper_lib.bash` so `AI_SANDBOX_MOUNT_ALL_AGENTS` (S-ρ) protects
+another agent's profile with the same list. Writable on purpose: `~/.claude.json`,
 `.credentials.json`, `projects/`; Codex `auth.json`, `history.jsonl`,
 `sessions/`; Copilot `session-state/`, `~/.config/github-copilot/hosts.json`
 and `apps.json`, `~/.local/share/copilot`; AGY's OAuth token,
@@ -967,6 +968,42 @@ a backend is installed), `tests/test_macos_ro_overlays.bash` (SBPL
 rendering), `tests/test_client_persistent_controls.bash` (each wrapper's
 binder; native write, replace, rename denial plus auth, session and
 WORKDIR writes for all four clients).
+
+### S-ρ — other agents' profiles in one session (OPT-IN, 2026-12, `AI_SANDBOX_MOUNT_ALL_AGENTS`)
+
+By default a wrapper mounts only its own agent's profile, so a Claude
+session cannot read Codex, Antigravity or Copilot logins.
+`AI_SANDBOX_MOUNT_ALL_AGENTS=1` (red, Credentials; default 0; in every
+wrapper's settings menu and saved in the per-workdir preset) lets one
+session run the other agent CLIs: `_apply_post_menu_binds` calls
+`_wrapper_bind_other_agents`, which, for each agent other than
+`AI_WRAPPER_AGENT_ID` whose CLI is on the host PATH or whose default
+profile exists, binds RW at their standard paths the default-profile
+paths that exist (Claude `~/.claude` + `~/.claude.json`, Codex
+`~/.codex`, AGY `~/.gemini`, Copilot `~/.copilot`,
+`~/.config/github-copilot`, `~/.local/share/copilot`), then applies that
+agent's control inventory (S-π) read-only with pins, and binds
+`~/.local/bin` read-only once when a CLI lives there. The same
+config-symlink guard (`_wrapper_check_config_symlink`, shared
+`_wrapper_bind_config_dir` / `_wrapper_bind_config_file`) and control
+checks apply; a refusal refuses the launch. Nothing is created on the host
+and no skills are synced into the other profiles. Named account profiles
+(`CODEX_ACCOUNT` etc.) are not mounted: those belong to the agent's own
+wrapper.
+
+**Trade-off.** With the setting on, the agent can read and change the
+other agents' OAuth tokens, API-key files, conversation history and
+session state (e.g. `~/.codex/auth.json`, `~/.claude/.credentials.json`,
+`~/.claude.json`, AGY's OAuth token, `~/.config/github-copilot/hosts.json`),
+and can act as those accounts. Their settings, skills, hooks and plugins
+stay read-only unless `AI_SANDBOX_ALLOW_SETTINGS=1`. No extra environment
+is passed: an agent that needs an API-key variable inside the sandbox still
+needs `AI_SANDBOX_PASS_OPENAI` / `AI_SANDBOX_PASS_ENV`; on macOS Claude's
+Keychain login still needs `AI_SANDBOX_ALLOW_KEYCHAIN` or a token. A CLI
+installed elsewhere under `$HOME` (not `~/.local/bin`, or `~/bin` on Linux)
+only gets a WARN; a CLI whose `~/.local/bin` entry is a symlink into
+another home directory is not reachable on Linux (same as the agy
+wrapper's own `~/.local/bin` bind). Tests: `tests/test_mount_all_agents.bash`.
 
 ## Local bugs / brittleness
 

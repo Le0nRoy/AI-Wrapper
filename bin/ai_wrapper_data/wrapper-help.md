@@ -119,6 +119,23 @@ The sandbox bounds *writes* — it does not bound *reads* or *network*. Be aware
   plugins and skills, GEMINI.md, AGENTS.md, settings.json, commands,
   extensions. A client command that saves one of these (e.g. Copilot
   `/login` into config.json, Claude `/model`) fails in the sandbox.
+- `AI_SANDBOX_MOUNT_ALL_AGENTS=1` — also mount the other installed
+  agents so this session can run them (e.g. `codex` or `agy` from a
+  Claude session). For each agent other than this wrapper's whose CLI is
+  on your PATH or whose default profile exists, the default-profile paths
+  that exist are bound read-write at their usual place: Claude
+  `~/.claude` and `~/.claude.json`, Codex `~/.codex`, Antigravity
+  `~/.gemini`, Copilot `~/.copilot`, `~/.config/github-copilot`,
+  `~/.local/share/copilot`. Their persistent controls (the lists under
+  `AI_SANDBOX_ALLOW_SETTINGS` above) stay read-only. `~/.local/bin` is
+  bound read-only when one of their CLIs lives there; a CLI elsewhere in
+  `$HOME` gets a WARN. Nothing is created and no skills are synced into
+  the other profiles; named account profiles (`CODEX_ACCOUNT=work`, ...)
+  are not mounted, only the default ones. A profile path that fails the
+  symlink checks refuses the launch. **Security trade-off:** the agent
+  can read and change the other agents' logins, tokens and conversation
+  history and act as those accounts. No environment variables are added;
+  API keys still need their `AI_SANDBOX_PASS_*` setting. Red banner.
 - Git works without any setting in plain repositories, linked worktrees
   (inside or outside their repository's root, on any disk, worktrees of
   bare repositories included) and submodule checkouts (nested and
@@ -513,6 +530,7 @@ account row exists in the Claude, Codex and AGY wrappers):
 - **Share AWS credentials + ~/.aws** (`AI_SANDBOX_PASS_AWS`): the agent runs the aws CLI, terraform or SDK code against your AWS account.
 - **Share GitHub token** (`AI_SANDBOX_PASS_GH`): the agent uses gh (PRs, issues, releases) or pushes to GitHub over HTTPS.
 - **Share GitLab token + glab config** (`AI_SANDBOX_PASS_GITLAB`): the agent uses glab or pushes to GitLab over HTTPS.
+- **Mount all other agents (profiles + CLIs)** (`AI_SANDBOX_MOUNT_ALL_AGENTS`): the agent should call another agent CLI from inside the session, e.g. claude asking codex or agy for a second opinion.
 - **Share OpenAI credentials** (`AI_SANDBOX_PASS_OPENAI`): code the agent runs (tests, scripts, evals) calls the OpenAI API with your key.
 - **Allow unrestricted network access** (`AI_SANDBOX_ALLOW_UNRESTRICTED_NET`): SSH git remotes (git@github.com:...), ssh, scp or rsync; tools that ignore http_proxy; reaching localhost dev servers or databases on the host; LAN or Tailscale hosts; raw TCP/UDP.
 - **Reach internal hosts by name through the proxy** (`AI_SANDBOX_PRIVATE_HOSTS`): the agent must reach internal HTTP(S) APIs, package mirrors, artifact registries or docs on private LAN addresses without opening unrestricted network access.

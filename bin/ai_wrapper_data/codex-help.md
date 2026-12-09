@@ -83,6 +83,12 @@ account profiles work on Linux only (same as the Claude wrapper).
   included); otherwise a WARN is printed and git won't work.
   See `docs/owner-accepted-exceptions.md`.
 - `AI_SANDBOX_PASS_GITLAB=1` also binds the glab config read-only.
+- `AI_SANDBOX_MOUNT_ALL_AGENTS=1` (**Mount all other agents** in
+  `s) Settings`) also mounts the other installed agents' default profiles
+  read-write (their settings, skills and hooks read-only) and
+  `~/.local/bin` read-only when a CLI lives there, so this session can run
+  them. The agent can then read and use those agents' logins. See the
+  Claude wrapper help for details.
 - `AI_WRAPPER_EXTRA_PROFILE` plugins (see the Claude wrapper help,
   "Extensions via AI_WRAPPER_EXTRA_PROFILE") are loaded, including the
   `_extra_post_menu_setup` hook.

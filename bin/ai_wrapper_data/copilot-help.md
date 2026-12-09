@@ -23,3 +23,11 @@ Typical use:
 The wrapper also supports the shared orchestrate / resume menu flow from the
 ai-wrapper runtime. Choosing "Resume from list" opens Copilot's session picker
 via `copilot --resume`.
+
+Settings shared with the other wrappers apply here too. With
+`AI_SANDBOX_MOUNT_ALL_AGENTS=1` (**Mount all other agents** in Settings) the
+other installed agents' default profiles (`~/.claude` + `~/.claude.json`,
+`~/.codex`, `~/.gemini`) are mounted read-write, their settings, skills and
+hooks read-only, and `~/.local/bin` read-only when one of their CLIs lives
+there, so they can be run from this session. The agent can then read and use
+those agents' logins.

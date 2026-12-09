@@ -779,13 +779,226 @@ _wrapper_client_control_bind() {
     "${adder}" "${src}" "${dst}"
 }
 
+# ===== CLIENT CONTROL INVENTORIES (#48 / #87) =====
+# Defined here, not in each agent lib, so every wrapper can protect every
+# client's profile: the owning wrapper's binder (_bind_claude_account,
+# _bind_codex_account, _bind_agy_account, _copilot_bind_config_dirs) and
+# AI_SANDBOX_MOUNT_ALL_AGENTS (_wrapper_bind_other_agent) use the same
+# lists. Session state stays writable in every profile.
+#
+# Claude (~/.claude): settings (incl. hooks and statusline commands),
+# memory / prompt files, custom agents, slash commands, output styles,
+# hooks, plugins and skills. Writable: ~/.claude.json (OAuth / account
+# state, bound as its own file), .credentials.json, projects/
+# (transcripts), todos/, history, logs.
+_CLAUDE_CLIENT_CONTROLS=(
+    settings.json settings.local.json
+    CLAUDE.md AGENTS.md RTK.md
+    agents commands hooks output-styles plugins skills
+)
+# Codex (~/.codex): config.toml (model, MCP servers, notify commands,
+# project trust), hooks, global instructions, exec-policy rules, custom
+# prompts, agents, plugins and skills. Writable: auth.json,
+# history.jsonl, sessions/, log/, cache.
+_CODEX_CLIENT_CONTROLS=(
+    config.toml config.json hooks.json
+    AGENTS.md AGENTS.override.md
+    agents hooks plugins prompts rules skills
+)
+# Antigravity (~/.gemini; also read by Gemini CLI): settings, hooks, MCP
+# servers, global rules and prompts, workflows, sidecars, custom agents,
+# plugins and skills. Writable: antigravity-cli/ OAuth token,
+# conversation databases, brain/, conversations/, presence, cache and
+# logs; config/projects (agy's per-project registry) is runtime state too.
+_AGY_CLIENT_CONTROLS=(
+    antigravity-cli/settings.json antigravity-cli/hooks.json
+    config/config.json config/mcp_config.json config/hooks.json
+    config/workflows.json config/AGENTS.md config/GEMINI.md
+    config/agents config/global_workflows config/plugins config/rules
+    config/sidecars config/skills config/workflows
+    jetski/sidecars
+    AGENTS.md GEMINI.md settings.json commands extensions
+)
+# Copilot (~/.copilot): config.json (trusted folders, allowed URLs),
+# settings.json (incl. user-level hooks), MCP servers, global
+# instructions, custom agents, hooks, plugins and skills. Writable:
+# session-state/, history, logs (~/.local/share/copilot) and the
+# editor-plugin OAuth tokens in ~/.config/github-copilot (hosts.json,
+# apps.json); only that dir's config.json is a control.
+_COPILOT_CLIENT_CONTROLS=(
+    config.json settings.json mcp-config.json
+    copilot-instructions.md AGENTS.md
+    agents hooks installed-plugins plugins skills
+)
+_COPILOT_GH_CLIENT_CONTROLS=(config.json)
+
+# Bind one client config directory RW at its standard path. A symlinked
+# path gets the shared config-symlink guard (target under $HOME, outside
+# credential dirs) and is bound from its resolved source. A missing path
+# is skipped, unless REQUIRED is non-empty: then it is created so the
+# first run can initialize it. Prints an ERROR and returns 1 on refusal.
+# Args: PATH [REQUIRED]
+_wrapper_bind_config_dir() {
+    local p="${1}" required="${2:-}" src
+    _wrapper_check_config_symlink "${p}" || return 1
+    if [[ -e "${p}" && ! -d "${p}" ]]; then
+        echo "ERROR: ${p} exists but is not a directory. Move or remove it before launching." >&2
+        return 1
+    fi
+    if [[ ! -e "${p}" ]]; then
+        [[ -n "${required}" ]] || return 0
+        if [[ -L "${p}" ]] || ! mkdir -p "${p}"; then
+            echo "ERROR: failed to create ${p}" >&2
+            return 1
+        fi
+    fi
+    if ! src="$(_realpath "${p}")" || [[ -z "${src}" ]]; then
+        echo "ERROR: cannot resolve ${p}" >&2
+        return 1
+    fi
+    _wrapper_add_bind "${src}" "${p}"
+}
+
+# Same for a single config file (e.g. ~/.claude.json): missing is skipped,
+# never created; a non-regular file or an unsafe symlink refuses.
+# Args: PATH
+_wrapper_bind_config_file() {
+    local p="${1}" src
+    _wrapper_check_config_symlink "${p}" || return 1
+    [[ -e "${p}" ]] || return 0
+    if [[ ! -f "${p}" ]]; then
+        echo "ERROR: ${p} exists but is not a regular file. Move or remove it before launching." >&2
+        return 1
+    fi
+    if ! src="$(_realpath "${p}")" || [[ -z "${src}" ]]; then
+        echo "ERROR: cannot resolve ${p}" >&2
+        return 1
+    fi
+    _wrapper_add_bind "${src}" "${p}"
+}
+
+# ===== OTHER AGENTS (AI_SANDBOX_MOUNT_ALL_AGENTS) =====
+# Agent ids every wrapper knows; the CLI command equals the id.
+_WRAPPER_AGENT_IDS="claude codex agy copilot"
+
+# Print the host path of agent ID's CLI (PATH lookup), or return 1.
+_wrapper_agent_binary() {
+    type -P "${1}" 2>/dev/null
+}
+
+# Config paths of agent ID's DEFAULT profile, relative to $HOME, one per
+# line ("f:" marks a file). Named accounts (CLAUDE_ACCOUNT, ...) belong to
+# the agent's own wrapper and are never mounted here.
+_wrapper_agent_config_paths() {
+    case "${1}" in
+        claude)  printf '%s\n' .claude f:.claude.json ;;
+        codex)   printf '%s\n' .codex ;;
+        agy)     printf '%s\n' .gemini ;;
+        copilot) printf '%s\n' .copilot .config/github-copilot .local/share/copilot ;;
+        *) return 1 ;;
+    esac
+}
+
+# Mount agent ID's default profile for a session of ANOTHER agent: every
+# config path that exists on the host is bound RW at its standard path
+# (nothing is created), then the agent's persistent controls are kept
+# read-only exactly as its own wrapper does (_wrapper_protect_client_controls,
+# so AI_SANDBOX_ALLOW_SETTINGS applies too). Managed skills are not synced
+# into the other profile (no host writes for an agent that is not running).
+# Returns 1 (after an ERROR) when a path is refused.
+_wrapper_bind_other_agent() {
+    local id="${1}" rel
+    while IFS= read -r rel; do
+        [[ -n "${rel}" ]] || continue
+        if [[ "${rel}" == f:* ]]; then
+            _wrapper_bind_config_file "${HOME}/${rel#f:}" || return 1
+        else
+            _wrapper_bind_config_dir "${HOME}/${rel}" || return 1
+        fi
+    done <<<"$(_wrapper_agent_config_paths "${id}")"
+    case "${id}" in
+        claude)
+            _wrapper_protect_client_controls "${id}" "${HOME}/.claude" "${HOME}/.claude" \
+                "${_CLAUDE_CLIENT_CONTROLS[@]}" || return 1 ;;
+        codex)
+            _wrapper_protect_client_controls "${id}" "${HOME}/.codex" "${HOME}/.codex" \
+                "${_CODEX_CLIENT_CONTROLS[@]}" || return 1 ;;
+        agy)
+            _wrapper_protect_client_controls "${id}" "${HOME}/.gemini" "${HOME}/.gemini" \
+                "${_AGY_CLIENT_CONTROLS[@]}" || return 1 ;;
+        copilot)
+            _wrapper_protect_client_controls "${id}" "${HOME}/.copilot" "${HOME}/.copilot" \
+                "${_COPILOT_CLIENT_CONTROLS[@]}" || return 1
+            _wrapper_protect_client_controls "${id}" "${HOME}/.config/github-copilot" \
+                "${HOME}/.config/github-copilot" "${_COPILOT_GH_CLIENT_CONTROLS[@]}" || return 1 ;;
+    esac
+    return 0
+}
+
+# Returns 0 when WRAPPER_FLAGS already holds a read-only bind of PATH.
+_wrapper_has_ro_bind() {
+    local i
+    for (( i = 0; i < ${#WRAPPER_FLAGS[@]}; i++ )); do
+        [[ "${WRAPPER_FLAGS[i]}" == "--ro-bind" && "${WRAPPER_FLAGS[i+1]:-}" == "${1}" ]] && return 0
+    done
+    return 1
+}
+
+# AI_SANDBOX_MOUNT_ALL_AGENTS=1: mount every other installed agent so it
+# can be run from inside this session. The current agent
+# (AI_WRAPPER_AGENT_ID) is skipped: its own binder already bound it, with
+# its account selection. An agent with neither a CLI on the host PATH nor
+# any default config path is skipped. A CLI in ~/.local/bin (not on the
+# sandbox's default binds) gets ~/.local/bin bound read-only once, as the
+# agy wrapper does for itself; a CLI elsewhere under $HOME (other than
+# ~/bin on Linux) only WARNs. A CLI outside $HOME (/usr/bin, Homebrew)
+# is already visible.
+# Returns 1 when a path is refused.
+_wrapper_bind_other_agents() {
+    [[ "${AI_SANDBOX_MOUNT_ALL_AGENTS:-0}" == "1" ]] || return 0
+    local self="${AI_WRAPPER_AGENT_ID:-}" id bin rel found mounted="" before
+    local local_bin="${HOME}/.local/bin"
+    for id in ${_WRAPPER_AGENT_IDS}; do
+        [[ "${id}" == "${self}" ]] && continue
+        bin="$(_wrapper_agent_binary "${id}")" || bin=""
+        found=""
+        while IFS= read -r rel; do
+            rel="${rel#f:}"
+            [[ -n "${rel}" && ( -e "${HOME}/${rel}" || -L "${HOME}/${rel}" ) ]] && found=1
+        done <<<"$(_wrapper_agent_config_paths "${id}")"
+        if [[ -z "${bin}" && -z "${found}" ]]; then
+            [[ "${AI_SANDBOX_DEBUG:-0}" == "1" ]] && echo_log "DEBUG" "AI_SANDBOX_MOUNT_ALL_AGENTS: ${id} not installed; skipped"
+            continue
+        fi
+        before=${#WRAPPER_FLAGS[@]}
+        if ! _wrapper_bind_other_agent "${id}"; then
+            echo_log "ERROR" "AI_SANDBOX_MOUNT_ALL_AGENTS: refusing to mount ${id}'s profile (see above). Fix the path or turn the setting off."
+            return 1
+        fi
+        (( ${#WRAPPER_FLAGS[@]} > before )) && mounted="${mounted:+${mounted} }${id}"
+        # ~/bin is mounted (read-only by default) by the Linux backend only.
+        case "${bin}" in
+            "${local_bin}"/*)
+                _wrapper_has_ro_bind "${local_bin}" || _wrapper_add_ro_bind "${local_bin}"
+                continue ;;
+            "${HOME}/bin"/*)
+                [[ "${_wrapper_os}" != "Darwin" ]] && continue ;;
+            "${HOME}"/*) ;;
+            *) continue ;;
+        esac
+        echo_log "WARN" "AI_SANDBOX_MOUNT_ALL_AGENTS: ${id} is installed at ${bin}, which the sandbox does not mount; its profile is mounted but the CLI may not run inside the sandbox."
+    done
+    [[ -n "${mounted}" ]] && echo_log "WARN" "AI_SANDBOX_MOUNT_ALL_AGENTS=1: mounted the profiles of: ${mounted}. Their logins and session state are readable and writable in this sandbox; their settings, skills and hooks stay read-only unless AI_SANDBOX_ALLOW_SETTINGS=1."
+    return 0
+}
+
 # Bind-list flags that the interactive Settings sub-menu can toggle
 # need to be evaluated AFTER the menu — otherwise enabling them via
 # `s)` has no effect (WRAPPER_FLAGS is frozen by then). The shared
 # wrapper re-reads env-passthrough gates inside run_sandboxed_agent
 # at exec time, so those keep working; this function covers only the
-# bind-list side. Callers exit on a non-zero return (no step refuses the
-# launch today).
+# bind-list side. Callers exit on a non-zero return (a refused
+# AI_SANDBOX_MOUNT_ALL_AGENTS path).
 _apply_post_menu_binds() {
     # The git dir of a linked worktree or submodule checkout (outside
     # WORKDIR). No setting gates it; it runs here so every wrapper gets it
@@ -814,6 +1027,9 @@ _apply_post_menu_binds() {
             [[ -d "${_glab_dir}" ]] && _wrapper_add_ro_bind "${_glab_dir}"
         done
     fi
+
+    # Other installed agents' default profiles (AI_SANDBOX_MOUNT_ALL_AGENTS).
+    _wrapper_bind_other_agents || return 1
     return 0
 }
 
@@ -893,6 +1109,7 @@ _AI_SETTINGS_LIST=(
     "AI_SANDBOX_PASS_AWS|bool|0|red|Share AWS credentials + ~/.aws|Passes all AWS_* env vars and RO-grants ~/.aws — agent has full AWS account access. Use when: the agent runs the aws CLI, terraform or SDK code against your AWS account.|credentials"
     "AI_SANDBOX_PASS_GH|bool|0|red|Share GitHub token|Passes GITHUB_TOKEN / GH_TOKEN; agent can push to your repos. Use when: the agent uses gh (PRs, issues, releases) or pushes to GitHub over HTTPS.|credentials"
     "AI_SANDBOX_PASS_GITLAB|bool|0|red|Share GitLab token + glab config|Passes GITLAB_TOKEN / CI_JOB_TOKEN env vars AND ${_ai_gitlab_bind_note} so glab reads its on-disk token. Agent can push to your repos. Also lets the egress proxy reach the GitLab hosts named by GITLAB_HOST / GL_HOST and glab's config.yml (hosts: and api_host:; gitlab.com excluded) when they resolve to private LAN addresses. Use when: the agent uses glab or pushes to GitLab over HTTPS.|credentials"
+    "AI_SANDBOX_MOUNT_ALL_AGENTS|bool|0|red|Mount all other agents (profiles + CLIs)|Also mounts the default profiles of the other installed agents (Claude ~/.claude + ~/.claude.json, Codex ~/.codex, Antigravity ~/.gemini, Copilot ~/.copilot, ~/.config/github-copilot, ~/.local/share/copilot) read-write, and ~/.local/bin read-only when one of their CLIs lives there, so this session can run them. Their logins and session state become readable and writable by the agent; their settings, skills and hooks stay read-only as in their own wrapper. Named account profiles are not mounted; only paths that exist are, nothing is created. Off: only this wrapper's own agent profile is mounted. Use when: the agent should call another agent CLI from inside the session, e.g. claude asking codex or agy for a second opinion.|credentials"
     "AI_SANDBOX_PASS_OPENAI|bool|0|red|Share OpenAI credentials|Passes all OPENAI_* env vars (advanced). Use when: code the agent runs (tests, scripts, evals) calls the OpenAI API with your key.|credentials"
     "AI_SANDBOX_ALLOW_KEYCHAIN|bool|0|red|Allow macOS Keychain access|Grants RW on ~/Library/Keychains and lookups of the SecurityServer / securityd keychain daemons and secd (com.apple.securityd.xpc, the Data Protection keychain). The agent can then read (and add or change) any keychain item whose access list lets the calling program in without a prompt. Off: keychain-backed logins (Claude Code keeps its OAuth login in the Keychain) fail inside the sandbox; pass the credential through an env var (e.g. CLAUDE_CODE_OAUTH_TOKEN) instead. Use when: a client must use its Keychain login and you cannot pass a token, or a tool needs Keychain items (e.g. git credential-osxkeychain).|credentials|darwin"
 

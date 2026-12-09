@@ -70,6 +70,7 @@ that launch a real sandbox.
 | `test_catalog_os_scope.bash`, `test_help_doc_os_scope.bash` | catalog: temp dir with a fake home; drives `show_header` and `s) Settings` (incl. `?N` help) through a private pty | bash; python3 for the menu render (skip line without) | full | full |
 | `test_agy_host_boundary.bash` | fake home under `$HOME`, temp dir, sqlite dbs, symlinks, stub `bwrap`; checks wrapper runs (parallel, killed mid-launch) never touch settings.json | bash, python3 | full | conversation/helper parts; wrapper runs skipped |
 | `test_preset_identity.bash` | fake home under `$HOME`, stub `sha256sum`/`shasum` dirs, preset files | bash, python3 | full | full |
+| `test_mount_all_agents.bash` | fake home under `$HOME` with synthetic Claude / Codex / AGY / Copilot profiles and stub CLIs in `~/.local/bin` or another fake-home dir, a symlink to a temp dir outside the fake home (never followed by a write), a preset file | bash | full: catalog row in every wrapper and preset persistence; `AI_SANDBOX_MOUNT_ALL_AGENTS` off/on bind lists through each wrapper's real binder plus `_apply_post_menu_binds` (other profiles RW, their controls RO, `~/.local/bin` RO once, own agent unchanged, missing agents skipped, nothing created, named accounts not mounted, refusals); macOS flag shape | full |
 | `test_setup_skills.bash` | fake home under `$TMPDIR` | bash, coreutils | full | full |
 | `test_cursor_retirement.bash` | fake homes under `$TMPDIR` with fixture copies of the retired Cursor files, symlinks, a read-only dir (permission case skipped as root) | bash, coreutils | full | full |
 | `dot_agents/skills/tortuga/scripts/test_gh.py` | none (mocked `subprocess`) | python3 | full | full |
@@ -108,7 +109,7 @@ or is not listed above.
 - `lint` (Linux, macOS): `bash -n` on every script; ShellCheck on Linux.
 - `logic-tests` (Linux, macOS): catalog, help-doc, setup-skills, Tortuga
   helper, live-client isolation canaries, agy host-side boundary, preset
-  identity, suite inventory, temp-dir guard helpers, network proxy engine.
+  identity, mount-all-agents bind lists, suite inventory, temp-dir guard helpers, network proxy engine.
 - `smoke-linux`: bubblewrap installed; sandbox, extra-binds, isolation
   canaries (with e2e), codex, bind-hardening, git dirs (plain repos,
   worktrees, submodule checkouts), macOS RO-overlay and credential-policy rendering, agy, copilot, Linux

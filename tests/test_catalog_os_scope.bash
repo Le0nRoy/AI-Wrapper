@@ -38,6 +38,7 @@ CROSS_PLATFORM_KEYS=(
     AI_SANDBOX_ALLOW_UNRESTRICTED_NET
     AI_SANDBOX_ALLOW_SETTINGS
     AI_SANDBOX_ALLOW_AGENTS_SKILLS_RW
+    AI_SANDBOX_MOUNT_ALL_AGENTS
 )
 
 # $1: darwin|linux -- dump the catalog as it would render on that OS, one
