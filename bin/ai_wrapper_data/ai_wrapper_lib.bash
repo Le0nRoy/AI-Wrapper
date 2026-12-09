@@ -992,18 +992,191 @@ _wrapper_bind_other_agents() {
     return 0
 }
 
+# ===== SHARED AI FOLDER (AI_SANDBOX_SHARED_DIR) =====
+# OWNER-ACCEPTED EXCEPTION (docs/owner-accepted-exceptions.md, "Shared AI
+# folder is read-write and on by default"; reasoning in
+# docs/security-concerns.md S-σ): one plain, non-git folder (default
+# ~/ai-shared, override AI_SHARED_DIR) is bound read-write in every
+# session of every client, on by default, so retros and proposed skill
+# changes survive the session. Committing them stays a host-side step.
+# The folder is validated before every bind; a folder that fails a check
+# refuses the launch (turn the setting off or fix the folder).
+_WRAPPER_SHARED_DIR_SUBDIRS="retros skill-patches"
+
+# Pure string checks on a shared-folder path P (logical, as configured, or
+# resolved) against HOME (the same form). Prints the reason and returns 1
+# when P is not a dedicated directory strictly under HOME: HOME itself or
+# outside it, a ".." component, a dotfile dir or a system location
+# (_sandbox_sensitive_dir_kind), in, at or above a credential, host-
+# executed or broad location (_wrapper_home_location_denied), or in or at
+# the deployed wrapper tree ~/ai-wrapper. Args: P HOME
+_wrapper_shared_dir_path_ok() {
+    local p="${1%/}" home="${2%/}" kind entry
+    if [[ -z "${home}" ]]; then
+        echo "\$HOME is unresolved"; return 1
+    fi
+    case "/${p}/" in
+        */../*|*/./*) echo "the path has a '.' or '..' component"; return 1 ;;
+    esac
+    if [[ "${p}" == "${home}" ]]; then
+        echo "it is \$HOME itself"; return 1
+    fi
+    if [[ "${p}" != "${home}"/* ]]; then
+        echo "it is not under \$HOME (${home})"; return 1
+    fi
+    if kind="$(_sandbox_sensitive_dir_kind "${p}" "${home}")"; then
+        echo "it is a sensitive location (${kind}: a dotfile dir under \$HOME or a system dir)"; return 1
+    fi
+    if entry="$(_wrapper_home_location_denied "${p}" "${home}")"; then
+        echo "it is in, at or above ${home}/${entry#* } (credential, host-executed or broad location)"; return 1
+    fi
+    if [[ "${p}" == "${home}/ai-wrapper" || "${p}" == "${home}/ai-wrapper"/* ]]; then
+        echo "it is in the deployed wrapper tree ${home}/ai-wrapper"; return 1
+    fi
+    return 0
+}
+
+# Prints the reason and returns 1 when DIR (resolved) or an ancestor up to
+# and including HOME has a .git entry: DIR is or lies inside a git
+# repository. Args: DIR RESOLVED_HOME
+_wrapper_shared_dir_no_git_above() {
+    local cur="${1%/}" home="${2%/}"
+    while :; do
+        if [[ -e "${cur}/.git" || -L "${cur}/.git" ]]; then
+            echo "it is or is inside a git repository (${cur}/.git)"; return 1
+        fi
+        [[ "${cur}" == "${home}" || "${cur}" != "${home}"/* ]] && break
+        cur="${cur%/*}"
+    done
+    return 0
+}
+
+# Checks on the resolved, existing shared folder DIR (Args: DIR
+# RESOLVED_HOME). Prints the reason and returns 1 when DIR is not a real
+# directory owned by this user, is a git work tree or git dir, lies inside
+# one (a .git entry in DIR or an ancestor up to and including HOME),
+# contains one (a .git entry anywhere below it), or one of its standard
+# subdirs is a symlink or not a directory (host-side skills write there).
+_wrapper_shared_dir_tree_ok() {
+    local dir="${1%/}" home="${2%/}" hit sub
+    if [[ -L "${dir}" || ! -d "${dir}" ]]; then
+        echo "it is not a resolved directory"; return 1
+    fi
+    if [[ ! -O "${dir}" ]]; then
+        echo "it is not owned by you"; return 1
+    fi
+    if [[ -f "${dir}/HEAD" && -d "${dir}/objects" && -d "${dir}/refs" ]]; then
+        echo "it looks like a git dir"; return 1
+    fi
+    _wrapper_shared_dir_no_git_above "${dir}" "${home}" || return 1
+    hit="$(find "${dir}" -name .git -print 2>/dev/null | head -n 1)"
+    if [[ -n "${hit}" ]]; then
+        echo "it contains a git repository (${hit}); remove it, the shared folder must stay a plain folder"; return 1
+    fi
+    for sub in ${_WRAPPER_SHARED_DIR_SUBDIRS}; do
+        if [[ -L "${dir}/${sub}" || ( -e "${dir}/${sub}" && ! -d "${dir}/${sub}" ) ]]; then
+            echo "${dir}/${sub} is a symlink or not a directory"; return 1
+        fi
+    done
+    return 0
+}
+
+# Bind the shared AI folder read-write and pass its path to the session as
+# AI_SHARED_DIR. No-op when AI_SANDBOX_SHARED_DIR is not 1 (unset/empty =
+# the catalog default, on). The folder (default ~/ai-shared, or
+# AI_SHARED_DIR; a leading ~ is expanded) is checked as configured, created
+# 0700 with retros/ and skill-patches/ when missing, then checked again at
+# its resolved path, which is what is bound and exported. Returns 1 (after
+# an ERROR) when a check fails, so the caller refuses the launch.
+# Call after _preset_autosave: AI_SANDBOX_PASS_ENV is a saved setting.
+_wrapper_bind_shared_dir() {
+    local tag="[${AI_AGENT_COMMAND:-ai-wrapper}]"
+    [[ "${AI_SANDBOX_SHARED_DIR:-1}" == "1" ]] || return 0
+    local raw raw_home home resolved reason sub parent
+    raw_home="${HOME%/}"
+    home="$(_realpath "${HOME}")" || home="${raw_home}"
+    home="${home%/}"
+    raw="${AI_SHARED_DIR:-${raw_home}/ai-shared}"
+    raw="${raw/#\~/${raw_home}}"
+    raw="${raw%/}"
+    local fix="Fix or remove it, point AI_SHARED_DIR at a dedicated plain folder under \$HOME, or set AI_SANDBOX_SHARED_DIR=0 (s) Settings) to launch without the shared folder."
+    if [[ "${raw}" != /* ]]; then
+        echo_log "ERROR" "${tag} Shared AI folder '${raw}' is not an absolute path. ${fix}"
+        return 1
+    fi
+    if ! reason="$(_wrapper_shared_dir_path_ok "${raw}" "${raw_home}")" \
+            && ! reason="$(_wrapper_shared_dir_path_ok "${raw}" "${home}")"; then
+        echo_log "ERROR" "${tag} Refusing shared AI folder ${raw}: ${reason}. ${fix}"
+        return 1
+    fi
+    if [[ ! -e "${raw}" && ! -L "${raw}" ]]; then
+        # Never create it inside a git repository or under a symlink to an
+        # unsafe place: check the nearest existing ancestor first.
+        parent="${raw%/*}"
+        while [[ -n "${parent}" && ! -e "${parent}" && ! -L "${parent}" ]]; do
+            parent="${parent%/*}"
+        done
+        if ! parent="$(_realpath "${parent:-/}")" || [[ -z "${parent}" || ! -d "${parent}" ]]; then
+            echo_log "ERROR" "${tag} Cannot create shared AI folder ${raw}: its parent does not resolve to a directory. ${fix}"
+            return 1
+        fi
+        parent="${parent%/}"
+        if { [[ "${parent}" != "${home}" ]] && ! reason="$(_wrapper_shared_dir_path_ok "${parent}" "${home}")"; } \
+                || ! reason="$(_wrapper_shared_dir_no_git_above "${parent}" "${home}")"; then
+            echo_log "ERROR" "${tag} Refusing to create shared AI folder ${raw}: its existing parent ${parent} fails a check (${reason}). ${fix}"
+            return 1
+        fi
+        if ! ( umask 077 && mkdir -p -- "${raw}" ) 2>/dev/null; then
+            echo_log "ERROR" "${tag} Cannot create shared AI folder ${raw}. ${fix}"
+            return 1
+        fi
+    fi
+    if ! resolved="$(_realpath "${raw}")" || [[ -z "${resolved}" ]]; then
+        echo_log "ERROR" "${tag} Shared AI folder ${raw} does not resolve (dangling symlink, loop or unreadable). ${fix}"
+        return 1
+    fi
+    resolved="${resolved%/}"
+    if ! reason="$(_wrapper_shared_dir_path_ok "${resolved}" "${home}")" \
+            || ! reason="$(_wrapper_shared_dir_tree_ok "${resolved}" "${home}")"; then
+        [[ "${resolved}" == "${raw}" ]] || reason="${reason} (resolves to ${resolved})"
+        echo_log "ERROR" "${tag} Refusing shared AI folder ${raw}: ${reason}. ${fix}"
+        return 1
+    fi
+    for sub in ${_WRAPPER_SHARED_DIR_SUBDIRS}; do
+        [[ -d "${resolved}/${sub}" ]] && continue
+        if ! ( umask 077 && mkdir -- "${resolved}/${sub}" ) 2>/dev/null; then
+            echo_log "ERROR" "${tag} Cannot create ${resolved}/${sub}. ${fix}"
+            return 1
+        fi
+    done
+    _wrapper_add_bind "${resolved}"
+    # stat()-only grants on its ancestors below $HOME (Seatbelt only).
+    parent="${resolved%/*}"
+    while [[ -n "${parent}" && "${parent}" != "${home}" && "${parent}" != "/" ]]; do
+        _wrapper_add_meta_bind "${parent}"
+        parent="${parent%/*}"
+    done
+    export AI_SHARED_DIR="${resolved}"
+    _sandbox_pass_env_add AI_SHARED_DIR
+    return 0
+}
+
 # Bind-list flags that the interactive Settings sub-menu can toggle
 # need to be evaluated AFTER the menu — otherwise enabling them via
 # `s)` has no effect (WRAPPER_FLAGS is frozen by then). The shared
 # wrapper re-reads env-passthrough gates inside run_sandboxed_agent
 # at exec time, so those keep working; this function covers only the
-# bind-list side. Callers exit on a non-zero return (a refused
-# AI_SANDBOX_MOUNT_ALL_AGENTS path).
+# bind-list side. Callers exit on a non-zero return: a refused
+# AI_SANDBOX_MOUNT_ALL_AGENTS path, or a shared AI folder that fails a
+# check.
 _apply_post_menu_binds() {
     # The git dir of a linked worktree or submodule checkout (outside
     # WORKDIR). No setting gates it; it runs here so every wrapper gets it
     # from one call site.
     _wrapper_bind_git_common_dir
+
+    # Shared AI folder (AI_SANDBOX_SHARED_DIR, on by default).
+    _wrapper_bind_shared_dir || return 1
 
     # GitLab CLI (glab) on-disk credentials. AI_SANDBOX_PASS_GITLAB
     # already propagates GITLAB_TOKEN / CI_JOB_TOKEN env vars; when
@@ -1089,6 +1262,7 @@ _AI_SETTINGS_LIST=(
     "AI_SANDBOX_EXTRA_RW_DIRS|str||yellow|Extra read-write bind directories|Comma-separated absolute paths granted RW inside the sandbox (in addition to WORKDIR), at their resolved path. Missing entries WARN and are skipped; an entry that does not resolve to a directory refuses the launch. Use when: the task must write outside WORKDIR, e.g. a sibling repo changed together with this one or a shared build output dir.|additional"
     "AI_SANDBOX_EXTRA_RO_DIRS|str||yellow|Extra read-only bind directories|Comma-separated absolute paths granted RO inside the sandbox, at their resolved path. Missing entries WARN and are skipped; an entry that does not resolve to a directory refuses the launch. Use when: the agent must read material outside WORKDIR without changing it, e.g. another checkout, an SDK, docs or datasets.|additional"
     "AI_SANDBOX_ALLOW_ANDROID|bool|0|yellow|Share ~/Android (read-write)|Binds ~/Android RW (Android SDK, emulator images, debug keystores). The agent can change SDK tools the host runs later. Off: ~/Android is not visible inside the sandbox. Use when: building or testing Android apps (gradle, adb, the emulator) from the sandbox.|additional|linux"
+    "AI_SANDBOX_SHARED_DIR|bool|1|yellow|Shared AI folder (~/ai-shared, read-write)|On by default. Binds one plain, non-git folder RW in every session of every client and workdir: ~/ai-shared, or the path in AI_SHARED_DIR (a dedicated folder under \$HOME, outside dotfile dirs and git repositories). Created 0700 with retros/ and skill-patches/ when missing; the session finds its path in AI_SHARED_DIR. session-retro saves reports there and retro-aggregate leaves skill patches there, to review and commit on the host. What one session writes there, later sessions can read and change. A folder that fails a check refuses the launch. Off: no shared folder; retros stay in the client profile and are lost with the session. Use when: on unless a session must neither read nor leave notes for other sessions, e.g. an untrusted repo; turn it off then.|additional"
     "AI_SANDBOX_PROFILE|path||red|Custom sandbox profile override|Path to a custom SBPL file. Default: ai_wrapper_data/claude_wrapper.sb. Set only if you have a custom restrictions file. Use when: you maintain your own SBPL restrictions, e.g. a stricter profile for untrusted repos.|additional|darwin"
     "AI_SANDBOX_PROFILE_TRUST_ME|bool|0|red|Skip safety check on custom profile|Bypasses the (version 1) + (deny default) validation. Set only if your profile intentionally relaxes the sandbox. Use when: your reviewed custom profile is deliberately permissive and fails that check.|additional|darwin"
 
@@ -1601,6 +1775,9 @@ _preset_warn_restored() {
         *) return 0 ;;
     esac
     [[ -z "${val}" || "${val}" == "${_set_default}" ]] && return 0
+    # A bool that is on by default (AI_SANDBOX_SHARED_DIR) restored to 0
+    # removes access; nothing was relaxed.
+    [[ "${_set_type}" == "bool" && "${_set_default}" == "1" && "${val}" == "0" ]] && return 0
     if [[ "${key}" == "AI_SANDBOX_ALLOW_SETTINGS" ]]; then
         echo "  WARN: ${tag} Restored AI_SANDBOX_ALLOW_SETTINGS=1 from the saved preset: client settings, skills and plugins will be writable by the agent (set AI_SANDBOX_ALLOW_SETTINGS=0 at launch or toggle it in s) Settings to protect them)." >&2
         return 0

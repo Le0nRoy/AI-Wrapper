@@ -99,6 +99,10 @@ No registry → **Onboarding** first.
 4. Also list unpushed local branches touching the skill
    (`git log --branches --not --remotes --oneline -- <skill path>`).
 5. Output one table: `skill | repo | state | unpushed branch | note`.
+6. Pending skill patches: if the shared AI folder (`$AI_SHARED_DIR`, or
+   `~/ai-shared` on the host) has `skill-patches/*/` dirs (not
+   `applied/`), list them in one line each (`<dir>: <skill>`) and point
+   to `/retro-aggregate` on the host to apply them.
 
 ## Sync mode
 

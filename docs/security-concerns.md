@@ -1005,6 +1005,74 @@ only gets a WARN; a CLI whose `~/.local/bin` entry is a symlink into
 another home directory is not reachable on Linux (same as the agy
 wrapper's own `~/.local/bin` bind). Tests: `tests/test_mount_all_agents.bash`.
 
+### S-σ — shared AI folder is read-write in every session (ACCEPTED, 2026-12, owner decision)
+
+**Need.** Sandboxed sessions lose everything outside WORKDIR when they
+close: the sandbox `$HOME` holds only binds, and installed skill copies
+are read-only and resynced at each launch. Retros
+(`session-retro`) and skill changes (`retro-aggregate`) made in a
+sandbox were therefore lost unless the session ran in the skill repo.
+
+**Decision (owner, on by default).** `AI_SANDBOX_SHARED_DIR` (bool,
+default `1`, every OS, category "Additional settings", yellow) binds one
+plain folder read-write in every session of every client and workdir:
+`~/ai-shared`, or the path in `AI_SHARED_DIR`. The session gets the
+bound path in `AI_SHARED_DIR` (Linux: `--setenv` through the
+`AI_SANDBOX_PASS_ENV` allowlist after the preset is saved, so the list
+is never persisted; macOS: the same allowlist). The skills save retros
+to `retros/` and leave skill patches (full edited copy, unified diff,
+README) in `skill-patches/`; applying and committing them is a
+host-side step (`retro-aggregate` on the host). This is an exception to
+"new access defaults off" and to "use `--ro-bind`", recorded in
+`docs/owner-accepted-exceptions.md`. Off: no bind, no variable, nothing
+created.
+
+**Checks** (`_wrapper_bind_shared_dir` in `ai_wrapper_lib.bash`, run by
+`_apply_post_menu_binds` in every wrapper; any failure is an ERROR and
+refuses the launch, naming `AI_SANDBOX_SHARED_DIR=0` as the way out):
+
+- the path as configured (leading `~` expanded) and as resolved must be
+  absolute, without `.` or `..` components, strictly under `$HOME`, not
+  a dotfile dir or system location (`_sandbox_sensitive_dir_kind`), not
+  in, at or above a credential, host-executed or broad location
+  (`_wrapper_home_location_denied`: `~/.ssh`, `~/bin`, `~/.agents`,
+  `~/.config`, ...), and not in the deployed wrapper tree
+  `~/ai-wrapper`. A symlink is accepted only when its target passes;
+  the resolved path is what is bound and exported;
+- the resolved folder must be a real directory owned by the user, not
+  git-dir shaped, with no `.git` in it or any ancestor up to and
+  including `$HOME` and none anywhere below it (it stays a plain
+  folder; a repository planted there refuses later launches until
+  removed); `retros/` and `skill-patches/` must not be symlinks;
+- a missing folder is created (mode 0700, with `retros/` and
+  `skill-patches/`) only after its nearest existing parent passed the
+  same location and git checks, so nothing is created inside a
+  repository or a refused location.
+
+**Why acceptable.** The folder is narrow and dedicated, holds no code
+the host runs, and is not a repository, so host git never runs hooks or
+config from it. Changes reach a skill repo only through a host session
+that shows the diff, refuses patch dirs with symlinks, and branches from
+the latest `origin/<default>`.
+
+**Residual.**
+- Cross-session channel: whatever one session writes there, every later
+  session of every client and workdir can read and change, including
+  the retros of other projects and pending patches (a session could
+  rewrite another session's patch before the host applies it). Review
+  each `patch.diff` on the host before applying; turn the setting off
+  for untrusted repositories.
+- Prompt injection: retros and patch READMEs are text a later agent
+  reads; treat them as data.
+- The checks run at launch; a symlink or repository planted during a
+  session is caught at the next launch, not before a host tool reads
+  the folder. Host skills must not follow symlinks there or run git in
+  it.
+- Tests: `tests/test_shared_ai_dir.bash` (flags, env allowlist, creation,
+  every refusal, catalog row in every wrapper on both OSes),
+  `tests/test_linux_host_binds.bash` (bwrap argv: `--bind` and
+  `--setenv AI_SHARED_DIR`, nothing when off, no launch when refused).
+
 ## Local bugs / brittleness
 
 ### B-α — `mkdir -p ~/.claude` follows symlinks (RESOLVED, 2026-05-24, WS3)

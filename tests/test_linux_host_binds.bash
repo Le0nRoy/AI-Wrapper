@@ -204,6 +204,25 @@ assert_contains "${out}" "AI_SANDBOX_ALLOW_AGENTS_SKILLS_RW=1" "ALLOW_AGENTS_SKI
 out="$( cd "${WORK}" && export PATH="${STUB_DIR}:${PATH}" && _load_linux && _run_sandboxed_agent_linux true -- -- 2>&1 )"
 assert_not_contains "${out}" "WARNING" "protected default launch logs no relaxed-mode warning"
 
+echo "-- bwrap argv: shared AI folder (on by default, RW, path passed)"
+# Through the wrapper's post-menu step, as every client wrapper runs it.
+_shared_argv() {
+    rm -f "${ARGV_FILE}"
+    ( cd "${WORK}" && export PATH="${STUB_DIR}:${PATH}" "$@" && _load_linux \
+        && source "${REPO_ROOT}/bin/ai_wrapper_data/ai_wrapper_lib.bash" && WRAPPER_FLAGS=() \
+        && _apply_post_menu_binds && _run_sandboxed_agent_linux true -- "${WRAPPER_FLAGS[@]}" -- ) >/dev/null 2>&1
+    cat "${ARGV_FILE}" 2>/dev/null
+}
+argv="$(_shared_argv _NOOP=1)"
+assert_eq "$(_yes _has_bind "${argv}" --bind "${H}/ai-shared" "${H}/ai-shared")" yes "default: ~/ai-shared bound RW"
+assert_contains "${argv}" "--setenv${NL}AI_SHARED_DIR${NL}${H}/ai-shared${NL}" "default: AI_SHARED_DIR set in the sandbox env"
+argv="$(_shared_argv AI_SANDBOX_SHARED_DIR=0 AI_SHARED_DIR="${H}/ai-shared")"
+assert_contains "${argv}" "--die-with-parent" "shared folder off: stubbed bwrap captured an argv"
+assert_not_contains "${argv}" "${H}/ai-shared" "shared folder off: no bind"
+assert_not_contains "${argv}" "AI_SHARED_DIR" "shared folder off: AI_SHARED_DIR not passed"
+argv="$(_shared_argv AI_SHARED_DIR="${H}/.ssh-shared")"
+assert_eq "${argv}" "" "unsafe shared folder: bwrap never runs"
+
 echo "-- bwrap argv: RO extra above WORKDIR / an RW extra mounts first"
 WS="${H}/ws-${RUN_ID}"
 mkdir -p "${WS}/proj/ro-sub" "${WS}/rw-extra"

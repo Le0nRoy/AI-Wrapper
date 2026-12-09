@@ -20,6 +20,11 @@ Typical use:
   copilot_wrapper --prompt "Summarize the current repo"
   copilot_wrapper --interactive "Review the failing test output"
 
+Like the other wrappers it binds the shared AI folder (`~/ai-shared`, or
+`AI_SHARED_DIR`) read-write by default and passes its path in
+`AI_SHARED_DIR`, so retros and skill patches survive the session; set
+`AI_SANDBOX_SHARED_DIR=0` to launch without it.
+
 The wrapper also supports the shared orchestrate / resume menu flow from the
 ai-wrapper runtime. Choosing "Resume from list" opens Copilot's session picker
 via `copilot --resume`.
