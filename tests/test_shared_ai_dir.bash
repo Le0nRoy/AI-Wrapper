@@ -6,8 +6,8 @@
 # creates it 0700 with retros/ and skill-patches/, and adds AI_SHARED_DIR
 # to the sandbox env allowlist; off, it does none of that. Unsafe folders
 # (HOME, outside HOME, dotfile dirs, credential / host-executed locations,
-# git repositories, symlinks to those) refuse the launch and create
-# nothing. Also checks the catalog row in every wrapper on both OSes.
+# git repositories, symlinks to those) are skipped with a WARN: nothing
+# is bound, exported or created, and the launch continues. Also checks the catalog row in every wrapper on both OSes.
 #
 # Pure logic: builds WRAPPER_FLAGS in a fake HOME, no sandbox is launched
 # (the Linux bwrap argv is covered in test_linux_host_binds.bash).
@@ -106,7 +106,7 @@ assert_contains "${out}" "RC=0" "override: symlink to a plain folder under HOME 
 assert_contains "${out}" "FLAG:${H}/real-shared${NL}FLAG:${H}/real-shared${NL}" "... bound at the resolved target"
 assert_contains "${out}" "SHARED=${H}/real-shared${NL}" "... and the resolved path is exported"
 
-echo "-- refusals: launch refused, nothing bound or created"
+echo "-- unsafe folders: WARN and skip, nothing bound, exported or created"
 mkdir -p "${H}/.ssh" "${H}/.claude" "${H}/bin" "${H}/ai-wrapper/bin" "${H}/repo/.git" "${H}/outer/inner/.git" \
     "${H}/badsub/retros-target"
 ln -s "${H}/.ssh" "${H}/ssh-link"
@@ -115,8 +115,10 @@ ln -s "${H}/badsub/retros-target" "${H}/badsub/retros"
 _refused() {
     local label="${1}" path="${2}" created="${3:-}"
     out="$(_run linux AI_SHARED_DIR="${path}")"
-    assert_contains "${out}" "RC=1" "${label}: refused"
-    assert_contains "${out}" "ERROR" "${label}: ERROR logged"
+    assert_contains "${out}" "RC=0" "${label}: launch continues"
+    assert_contains "${out}" "WARN" "${label}: WARN logged"
+    assert_contains "${out}" "Launching without the shared folder" "${label}: WARN says it is skipped"
+    assert_contains "${out}" "PASS_ENV=${NL}SHARED=${NL}" "${label}: AI_SHARED_DIR not set or passed"
     assert_not_contains "${out}" "FLAG:--bind" "${label}: nothing bound"
     assert_not_contains "${out}" "AI_SHARED_DIR${NL}SHARED=/" "${label}: nothing exported"
     if [[ -n "${created}" ]]; then
@@ -139,15 +141,17 @@ _refused "inside a git repository" "${H}/repo/sub/shared" "${H}/repo/sub"
 _refused "contains a git repository" "${H}/outer"
 _refused "subdir is a symlink" "${H}/badsub"
 out="$(_run linux AI_SHARED_DIR="${H}/repo")"
-assert_contains "${out}" "git repository" "git refusal names the reason"
-assert_contains "${out}" "AI_SANDBOX_SHARED_DIR=0" "refusal names the off switch"
+assert_contains "${out}" "git repository" "git skip names the reason"
+assert_contains "${out}" "AI_SANDBOX_SHARED_DIR=0" "skip WARN names the off switch"
 out="$(_run darwin AI_SHARED_DIR="${H}/.ssh/shared")"
-assert_contains "${out}" "RC=1" "macOS: dotfile dir refused too"
+assert_contains "${out}" "RC=0" "macOS: dotfile dir skipped too (launch continues)"
+assert_not_contains "${out}" "FLAG:--bind" "macOS: ... and not bound"
 
 echo "-- HOME is or sits in a git repository"
 mkdir -p "${H}/.git"
 out="$(_run linux AI_SHARED_DIR="${H}/home-repo-shared")"
-assert_contains "${out}" "RC=1" "HOME with .git: shared folder refused"
+assert_contains "${out}" "RC=0" "HOME with .git: launch continues"
+assert_not_contains "${out}" "FLAG:--bind" "HOME with .git: shared folder not bound"
 assert_eq "$(_yes test -e "${H}/home-repo-shared")" no "HOME with .git: folder not created"
 rmdir "${H}/.git"
 
@@ -175,7 +179,7 @@ for os in linux darwin; do
 done
 for agent in claude codex agy copilot; do
     calls="$(grep -c '_apply_post_menu_binds || exit 1' "${REPO_ROOT}/bin/executable_${agent}_wrapper.bash")"
-    assert_eq "${calls}" "2" "${agent}: interactive and scripted paths exit when the post-menu binds refuse"
+    assert_eq "${calls}" "2" "${agent}: interactive and scripted paths run the post-menu binds"
 done
 
 echo "-- preset: restoring the off value of a default-on setting does not WARN"

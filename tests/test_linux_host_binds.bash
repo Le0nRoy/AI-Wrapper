@@ -221,7 +221,9 @@ assert_contains "${argv}" "--die-with-parent" "shared folder off: stubbed bwrap 
 assert_not_contains "${argv}" "${H}/ai-shared" "shared folder off: no bind"
 assert_not_contains "${argv}" "AI_SHARED_DIR" "shared folder off: AI_SHARED_DIR not passed"
 argv="$(_shared_argv AI_SHARED_DIR="${H}/.ssh-shared")"
-assert_eq "${argv}" "" "unsafe shared folder: bwrap never runs"
+assert_contains "${argv}" "--die-with-parent" "unsafe shared folder: the launch continues"
+assert_not_contains "${argv}" ".ssh-shared" "unsafe shared folder: not bound"
+assert_not_contains "${argv}" "AI_SHARED_DIR" "unsafe shared folder: AI_SHARED_DIR not passed"
 
 echo "-- bwrap argv: RO extra above WORKDIR / an RW extra mounts first"
 WS="${H}/ws-${RUN_ID}"

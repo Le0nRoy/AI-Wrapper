@@ -1000,7 +1000,7 @@ _wrapper_bind_other_agents() {
 # session of every client, on by default, so retros and proposed skill
 # changes survive the session. Committing them stays a host-side step.
 # The folder is validated before every bind; a folder that fails a check
-# refuses the launch (turn the setting off or fix the folder).
+# is skipped with a WARN (never bound or created) and the launch goes on.
 _WRAPPER_SHARED_DIR_SUBDIRS="retros skill-patches"
 
 # Pure string checks on a shared-folder path P (logical, as configured, or
@@ -1086,8 +1086,10 @@ _wrapper_shared_dir_tree_ok() {
 # the catalog default, on). The folder (default ~/ai-shared, or
 # AI_SHARED_DIR; a leading ~ is expanded) is checked as configured, created
 # 0700 with retros/ and skill-patches/ when missing, then checked again at
-# its resolved path, which is what is bound and exported. Returns 1 (after
-# an ERROR) when a check fails, so the caller refuses the launch.
+# its resolved path, which is what is bound and exported. When a check
+# fails it WARNs with the reason, binds and creates nothing, unsets
+# AI_SHARED_DIR (so no allowlist can pass the unsafe path in) and returns
+# 0 so the launch continues without the shared folder.
 # Call after _preset_autosave: AI_SANDBOX_PASS_ENV is a saved setting.
 _wrapper_bind_shared_dir() {
     local tag="[${AI_AGENT_COMMAND:-ai-wrapper}]"
@@ -1099,15 +1101,17 @@ _wrapper_bind_shared_dir() {
     raw="${AI_SHARED_DIR:-${raw_home}/ai-shared}"
     raw="${raw/#\~/${raw_home}}"
     raw="${raw%/}"
-    local fix="Fix or remove it, point AI_SHARED_DIR at a dedicated plain folder under \$HOME, or set AI_SANDBOX_SHARED_DIR=0 (s) Settings) to launch without the shared folder."
+    local fix="Launching without the shared folder (not bound, AI_SHARED_DIR not set). Fix or remove it, point AI_SHARED_DIR at a dedicated plain folder under \$HOME, or set AI_SANDBOX_SHARED_DIR=0 (s) Settings) to silence this."
     if [[ "${raw}" != /* ]]; then
-        echo_log "ERROR" "${tag} Shared AI folder '${raw}' is not an absolute path. ${fix}"
-        return 1
+        echo_log "WARN" "${tag} Shared AI folder '${raw}' is not an absolute path. ${fix}"
+        unset AI_SHARED_DIR
+        return 0
     fi
     if ! reason="$(_wrapper_shared_dir_path_ok "${raw}" "${raw_home}")" \
             && ! reason="$(_wrapper_shared_dir_path_ok "${raw}" "${home}")"; then
-        echo_log "ERROR" "${tag} Refusing shared AI folder ${raw}: ${reason}. ${fix}"
-        return 1
+        echo_log "WARN" "${tag} Skipping shared AI folder ${raw}: ${reason}. ${fix}"
+        unset AI_SHARED_DIR
+        return 0
     fi
     if [[ ! -e "${raw}" && ! -L "${raw}" ]]; then
         # Never create it inside a git repository or under a symlink to an
@@ -1117,36 +1121,42 @@ _wrapper_bind_shared_dir() {
             parent="${parent%/*}"
         done
         if ! parent="$(_realpath "${parent:-/}")" || [[ -z "${parent}" || ! -d "${parent}" ]]; then
-            echo_log "ERROR" "${tag} Cannot create shared AI folder ${raw}: its parent does not resolve to a directory. ${fix}"
-            return 1
+            echo_log "WARN" "${tag} Cannot create shared AI folder ${raw}: its parent does not resolve to a directory. ${fix}"
+            unset AI_SHARED_DIR
+            return 0
         fi
         parent="${parent%/}"
         if { [[ "${parent}" != "${home}" ]] && ! reason="$(_wrapper_shared_dir_path_ok "${parent}" "${home}")"; } \
                 || ! reason="$(_wrapper_shared_dir_no_git_above "${parent}" "${home}")"; then
-            echo_log "ERROR" "${tag} Refusing to create shared AI folder ${raw}: its existing parent ${parent} fails a check (${reason}). ${fix}"
-            return 1
+            echo_log "WARN" "${tag} Not creating shared AI folder ${raw}: its existing parent ${parent} fails a check (${reason}). ${fix}"
+            unset AI_SHARED_DIR
+            return 0
         fi
         if ! ( umask 077 && mkdir -p -- "${raw}" ) 2>/dev/null; then
-            echo_log "ERROR" "${tag} Cannot create shared AI folder ${raw}. ${fix}"
-            return 1
+            echo_log "WARN" "${tag} Cannot create shared AI folder ${raw}. ${fix}"
+            unset AI_SHARED_DIR
+            return 0
         fi
     fi
     if ! resolved="$(_realpath "${raw}")" || [[ -z "${resolved}" ]]; then
-        echo_log "ERROR" "${tag} Shared AI folder ${raw} does not resolve (dangling symlink, loop or unreadable). ${fix}"
-        return 1
+        echo_log "WARN" "${tag} Shared AI folder ${raw} does not resolve (dangling symlink, loop or unreadable). ${fix}"
+        unset AI_SHARED_DIR
+        return 0
     fi
     resolved="${resolved%/}"
     if ! reason="$(_wrapper_shared_dir_path_ok "${resolved}" "${home}")" \
             || ! reason="$(_wrapper_shared_dir_tree_ok "${resolved}" "${home}")"; then
         [[ "${resolved}" == "${raw}" ]] || reason="${reason} (resolves to ${resolved})"
-        echo_log "ERROR" "${tag} Refusing shared AI folder ${raw}: ${reason}. ${fix}"
-        return 1
+        echo_log "WARN" "${tag} Skipping shared AI folder ${raw}: ${reason}. ${fix}"
+        unset AI_SHARED_DIR
+        return 0
     fi
     for sub in ${_WRAPPER_SHARED_DIR_SUBDIRS}; do
         [[ -d "${resolved}/${sub}" ]] && continue
         if ! ( umask 077 && mkdir -- "${resolved}/${sub}" ) 2>/dev/null; then
-            echo_log "ERROR" "${tag} Cannot create ${resolved}/${sub}. ${fix}"
-            return 1
+            echo_log "WARN" "${tag} Cannot create ${resolved}/${sub}. ${fix}"
+            unset AI_SHARED_DIR
+            return 0
         fi
     done
     _wrapper_add_bind "${resolved}"
@@ -1167,8 +1177,8 @@ _wrapper_bind_shared_dir() {
 # wrapper re-reads env-passthrough gates inside run_sandboxed_agent
 # at exec time, so those keep working; this function covers only the
 # bind-list side. Callers exit on a non-zero return: a refused
-# AI_SANDBOX_MOUNT_ALL_AGENTS path, or a shared AI folder that fails a
-# check.
+# AI_SANDBOX_MOUNT_ALL_AGENTS path (an unsafe shared AI folder is
+# skipped with a WARN and never refuses the launch).
 _apply_post_menu_binds() {
     # The git dir of a linked worktree or submodule checkout (outside
     # WORKDIR). No setting gates it; it runs here so every wrapper gets it
@@ -1176,7 +1186,7 @@ _apply_post_menu_binds() {
     _wrapper_bind_git_common_dir
 
     # Shared AI folder (AI_SANDBOX_SHARED_DIR, on by default).
-    _wrapper_bind_shared_dir || return 1
+    _wrapper_bind_shared_dir
 
     # GitLab CLI (glab) on-disk credentials. AI_SANDBOX_PASS_GITLAB
     # already propagates GITLAB_TOKEN / CI_JOB_TOKEN env vars; when
@@ -1262,7 +1272,7 @@ _AI_SETTINGS_LIST=(
     "AI_SANDBOX_EXTRA_RW_DIRS|str||yellow|Extra read-write bind directories|Comma-separated absolute paths granted RW inside the sandbox (in addition to WORKDIR), at their resolved path. Missing entries WARN and are skipped; an entry that does not resolve to a directory refuses the launch. Use when: the task must write outside WORKDIR, e.g. a sibling repo changed together with this one or a shared build output dir.|additional"
     "AI_SANDBOX_EXTRA_RO_DIRS|str||yellow|Extra read-only bind directories|Comma-separated absolute paths granted RO inside the sandbox, at their resolved path. Missing entries WARN and are skipped; an entry that does not resolve to a directory refuses the launch. Use when: the agent must read material outside WORKDIR without changing it, e.g. another checkout, an SDK, docs or datasets.|additional"
     "AI_SANDBOX_ALLOW_ANDROID|bool|0|yellow|Share ~/Android (read-write)|Binds ~/Android RW (Android SDK, emulator images, debug keystores). The agent can change SDK tools the host runs later. Off: ~/Android is not visible inside the sandbox. Use when: building or testing Android apps (gradle, adb, the emulator) from the sandbox.|additional|linux"
-    "AI_SANDBOX_SHARED_DIR|bool|1|yellow|Shared AI folder (~/ai-shared, read-write)|On by default. Binds one plain, non-git folder RW in every session of every client and workdir: ~/ai-shared, or the path in AI_SHARED_DIR (a dedicated folder under \$HOME, outside dotfile dirs and git repositories). Created 0700 with retros/ and skill-patches/ when missing; the session finds its path in AI_SHARED_DIR. session-retro saves reports there and retro-aggregate leaves skill patches there, to review and commit on the host. What one session writes there, later sessions can read and change. A folder that fails a check refuses the launch. Off: no shared folder; retros stay in the client profile and are lost with the session. Use when: on unless a session must neither read nor leave notes for other sessions, e.g. an untrusted repo; turn it off then.|additional"
+    "AI_SANDBOX_SHARED_DIR|bool|1|yellow|Shared AI folder (~/ai-shared, read-write)|On by default. Binds one plain, non-git folder RW in every session of every client and workdir: ~/ai-shared, or the path in AI_SHARED_DIR (a dedicated folder under \$HOME, outside dotfile dirs and git repositories). Created 0700 with retros/ and skill-patches/ when missing; the session finds its path in AI_SHARED_DIR. session-retro saves reports there and retro-aggregate leaves skill patches there, to review and commit on the host. What one session writes there, later sessions can read and change. A folder that fails a check is skipped with a WARN (the session runs without it). Off: no shared folder; retros stay in the client profile and are lost with the session. Use when: on unless a session must neither read nor leave notes for other sessions, e.g. an untrusted repo; turn it off then.|additional"
     "AI_SANDBOX_PROFILE|path||red|Custom sandbox profile override|Path to a custom SBPL file. Default: ai_wrapper_data/claude_wrapper.sb. Set only if you have a custom restrictions file. Use when: you maintain your own SBPL restrictions, e.g. a stricter profile for untrusted repos.|additional|darwin"
     "AI_SANDBOX_PROFILE_TRUST_ME|bool|0|red|Skip safety check on custom profile|Bypasses the (version 1) + (deny default) validation. Set only if your profile intentionally relaxes the sandbox. Use when: your reviewed custom profile is deliberately permissive and fails that check.|additional|darwin"
 

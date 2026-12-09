@@ -191,8 +191,9 @@ The sandbox bounds *writes* — it does not bound *reads* or *network*. Be aware
   Created 0700 with `retros/` and `skill-patches/` when missing.
   `session-retro` saves reports to `retros/`; `retro-aggregate` in a
   sandbox leaves skill patches in `skill-patches/` and applies them on
-  the host (fresh branch, you commit). The launch is refused when the
-  folder is `$HOME`, outside it, a dotfile, credential, `~/bin` or
+  the host (fresh branch, you commit). The folder is skipped with a
+  WARN (not bound or created, no `AI_SHARED_DIR`; the session still
+  starts) when it is `$HOME`, outside it, a dotfile, credential, `~/bin` or
   `~/ai-wrapper` location (or a symlink to one), or is, contains or
   sits inside a git repository. What one session writes there, later
   sessions can read and change. `AI_SANDBOX_SHARED_DIR=0` turns it off.

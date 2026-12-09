@@ -1028,8 +1028,12 @@ host-side step (`retro-aggregate` on the host). This is an exception to
 created.
 
 **Checks** (`_wrapper_bind_shared_dir` in `ai_wrapper_lib.bash`, run by
-`_apply_post_menu_binds` in every wrapper; any failure is an ERROR and
-refuses the launch, naming `AI_SANDBOX_SHARED_DIR=0` as the way out):
+`_apply_post_menu_binds` in every wrapper; any failure is a WARN with
+the reason: the folder is not bound or created, `AI_SHARED_DIR` is
+unset so no allowlist passes the unsafe path in, and the launch
+continues without the shared folder (owner decision: a bad folder must
+not block work); the WARN names `AI_SANDBOX_SHARED_DIR=0` to silence
+it):
 
 - the path as configured (leading `~` expanded) and as resolved must be
   absolute, without `.` or `..` components, strictly under `$HOME`, not
@@ -1042,8 +1046,8 @@ refuses the launch, naming `AI_SANDBOX_SHARED_DIR=0` as the way out):
 - the resolved folder must be a real directory owned by the user, not
   git-dir shaped, with no `.git` in it or any ancestor up to and
   including `$HOME` and none anywhere below it (it stays a plain
-  folder; a repository planted there refuses later launches until
-  removed); `retros/` and `skill-patches/` must not be symlinks;
+  folder; a repository planted there makes later launches skip the
+  folder, with a WARN, until removed); `retros/` and `skill-patches/` must not be symlinks;
 - a missing folder is created (mode 0700, with `retros/` and
   `skill-patches/`) only after its nearest existing parent passed the
   same location and git checks, so nothing is created inside a
@@ -1069,9 +1073,10 @@ the latest `origin/<default>`.
   the folder. Host skills must not follow symlinks there or run git in
   it.
 - Tests: `tests/test_shared_ai_dir.bash` (flags, env allowlist, creation,
-  every refusal, catalog row in every wrapper on both OSes),
+  every skip case, catalog row in every wrapper on both OSes),
   `tests/test_linux_host_binds.bash` (bwrap argv: `--bind` and
-  `--setenv AI_SHARED_DIR`, nothing when off, no launch when refused).
+  `--setenv AI_SHARED_DIR`, nothing when off, launch without bind or
+  variable when the folder is unsafe).
 
 ## Local bugs / brittleness
 

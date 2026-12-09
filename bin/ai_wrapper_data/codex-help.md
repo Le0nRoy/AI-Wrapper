@@ -79,8 +79,8 @@ account profiles work on Linux only (same as the Claude wrapper).
   (or `AI_SHARED_DIR`) is bound read-write and its path passed in
   `AI_SHARED_DIR`, so retros and skill patches survive the session;
   commit them on the host. An unsafe folder (dotfile or credential
-  location, git repository, ...) refuses the launch; set
-  `AI_SANDBOX_SHARED_DIR=0` to launch without it.
+  location, git repository, ...) is skipped with a WARN and the
+  session starts without it; `AI_SANDBOX_SHARED_DIR=0` turns it off.
 - Git: in a plain repo, a linked worktree (anywhere, bare repos included)
   or a submodule checkout, the git dir is bound read-write, including
   `config`, `hooks/` and `commondir`, so all git operations work. A git dir

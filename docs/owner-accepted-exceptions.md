@@ -110,8 +110,10 @@ patches included.
 (`bin/ai_wrapper_data/ai_wrapper_lib.bash`): strictly under `$HOME`,
 not a dotfile, credential, host-executed, broad or `~/ai-wrapper`
 location, resolved before binding, not in, containing or inside a git
-repository, created 0700 only after its parent passed; and the refusal
-(not a silent skip) when a check fails. Do not widen it to a second
+repository, created 0700 only after its parent passed; and on a failed
+check a visible WARN with the reason, no bind, no creation and no
+`AI_SHARED_DIR` (the launch continues without the folder, by owner
+choice). Do not widen it to a second
 folder, make it a git repository, or let a sandbox commit from it.
 Details: [`docs/security-concerns.md`](security-concerns.md) → S-σ.
 
