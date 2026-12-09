@@ -92,6 +92,12 @@ embed passwords). Every write to a shared store (databases, mock
 servers, issue trackers, test tools) is reported with the exact
 payload/statement, created IDs and cleanup status.
 
+A short-lived token the user hands over goes into a 0600 scratchpad file
+and is read as `GH_TOKEN="$(cat <file>)"`, never pasted into prompts.
+Keep it until every forge action still pending in the session (PRs,
+labels, follow-up bumps) is done or it expires, then delete it. Before
+promising to open a PR, check `gh auth status` or the token is present.
+
 ## Deliverable contract
 
 The mission's output goes in the assistant's chat turn:
@@ -188,6 +194,11 @@ go through subagents; its deliverable is still chat text.
 
 Decompose into tasks. Dispatch one implementer subagent
 (`general-purpose`) per task. Sequence tasks that touch the same file.
+
+Changes requested in one session against the same repo go on **one
+branch and one PR** by default, even when they arrive as separate
+requests; add later requests as new commits on that branch. Ask before
+splitting them into separate branches.
 
 Worktrees are the user's responsibility — do not create or tear down.
 
