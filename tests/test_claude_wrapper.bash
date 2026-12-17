@@ -5,6 +5,8 @@
 #   - _claude_pass_ui_env allowlist logic (any OS)
 #   - Linux bwrap argv via a stub bwrap (claude vs copilot)
 #   - Linux e2e with real bwrap and a stub claude printing its env
+#   - _extra_system_prompt plugin hook text in claude orchestrate / plain
+#     argv, skipped for agy plain sessions
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -143,6 +145,47 @@ STUB
 else
     echo "  skip - bwrap e2e (Linux with bwrap only)"
 fi
+
+echo "-- _extra_system_prompt plugin hook reaches the agent argv"
+# Print the argv run_sandboxed_agent would get for AGENT (claude / agy) and
+# ACTION (orchestrate / start / resume), with a plugin hook printing
+# "PLUGIN TEXT". Each call sources its agent lib in a fresh subshell.
+_hook_argv() {
+    (
+        source "${REPO_ROOT}/bin/ai_wrapper_data/${1}_wrapper_lib.bash"
+        run_sandboxed_agent() { printf '%s\n' "$@"; }
+        _extra_system_prompt() { printf 'PLUGIN TEXT\n'; }
+        WRAPPER_FLAGS=()
+        AGENT_FLAGS=(--flag)
+        ORCHESTRATOR_PROMPT="${FAKE_HOME}/orchestrator.md"
+        printf 'ORCH\n' >"${ORCHESTRATOR_PROMPT}"
+        case "${2}" in
+            orchestrate) run_orchestrated_session ;;
+            *) run_agent_session "${2}" ;;
+        esac
+    ) 2>/dev/null
+}
+H_PREFIX="claude${NL}--${NL}--${NL}--flag"
+assert_eq "$(_hook_argv claude orchestrate)" \
+    "${H_PREFIX}${NL}--append-system-prompt${NL}ORCH${NL}${NL}PLUGIN TEXT" \
+    "claude orchestrate: orchestrator prompt, blank line, hook text"
+assert_eq "$(_hook_argv claude start)" \
+    "${H_PREFIX}${NL}--append-system-prompt${NL}PLUGIN TEXT" \
+    "claude plain start: hook text via --append-system-prompt"
+assert_eq "$(_hook_argv claude resume)" \
+    "${H_PREFIX}${NL}--resume${NL}--append-system-prompt${NL}PLUGIN TEXT" \
+    "claude plain resume: hook text after --resume"
+assert_eq "$(_hook_argv agy start)" "agy${NL}--${NL}--${NL}--flag" \
+    "agy plain start: hook text skipped (--prompt-interactive is a user message)"
+out="$(
+    source "${REPO_ROOT}/bin/ai_wrapper_data/claude_wrapper_lib.bash"
+    run_sandboxed_agent() { printf '%s\n' "$@"; }
+    _extra_system_prompt() { echo partial; return 1; }
+    WRAPPER_FLAGS=(); AGENT_FLAGS=(--flag)
+    run_agent_session start 2>&1
+)"
+assert_contains "${out}" "WARN: _extra_system_prompt failed" "failing hook: WARN logged"
+assert_not_contains "${out}" "--append-system-prompt" "failing hook: no prompt injected, launch continues"
 
 assert_no_live_client_reached
 tests_summary_and_exit

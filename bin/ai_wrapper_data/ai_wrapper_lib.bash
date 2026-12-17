@@ -28,6 +28,12 @@
 #                            the resume argv (for agents whose resume is a
 #                            subcommand, e.g. `codex resume <flags>`).
 #                            Default "0": AGENT_FLAGS first (Claude).
+#   AI_SYSTEM_PROMPT_PLAIN - "1" when the agent's prompt injection (above) is a
+#                            real system / developer prompt, so plain sessions
+#                            may carry a plugin's _extra_system_prompt text.
+#                            Default "0": agents whose flag sends a user
+#                            message (agy --prompt-interactive, copilot
+#                            --prompt) never get it on plain sessions.
 #
 # Optional per-agent hook (define in the agent lib to override the default
 # `AI_SYSTEM_PROMPT_FLAG <prompt>` pair in run_orchestrated_session):
@@ -2201,29 +2207,52 @@ build_orchestrator_prompt() {
     cat "${ORCHESTRATOR_PROMPT}"
 }
 
+# Plugin hook `_extra_system_prompt` (AI_WRAPPER_EXTRA_PROFILE): when
+# defined it is called with no args and its stdout is printed here as extra
+# system prompt text. A non-zero exit logs a WARN and yields no text, so a
+# broken plugin never blocks the launch. Every launch is sandboxed, so there
+# is no unsandboxed path to skip.
+_extra_system_prompt_text() {
+    declare -F _extra_system_prompt >/dev/null 2>&1 || return 0
+    local text
+    if ! text="$(_extra_system_prompt)"; then
+        wrapper_log "WARN" "_extra_system_prompt failed; launching without extra system prompt text."
+        return 0
+    fi
+    printf '%s' "${text}"
+}
+
+# Set the global array AI_SYSTEM_PROMPT_ARGS to the argv words that inject
+# PROMPT for this agent (empty when the agent has no injection mechanism).
+# Agents whose system-prompt injection isn't a plain `FLAG VALUE` pair
+# (e.g. Codex: `-c developer_instructions=<TOML string>`) define
+# _agent_system_prompt_args in their lib; everyone else uses
+# AI_SYSTEM_PROMPT_FLAG.
+_build_system_prompt_args() {
+    AI_SYSTEM_PROMPT_ARGS=()
+    if declare -f _agent_system_prompt_args >/dev/null 2>&1; then
+        if ! _agent_system_prompt_args "${1}"; then
+            wrapper_log "ERROR" "Failed to build system prompt args for ${AI_WRAPPER_AGENT_NAME}."
+            return 1
+        fi
+    elif [[ -n "${AI_SYSTEM_PROMPT_FLAG:-}" ]]; then
+        AI_SYSTEM_PROMPT_ARGS=("${AI_SYSTEM_PROMPT_FLAG}" "${1}")
+    fi
+}
+
 # Run an orchestrated session. Uses WRAPPER_FLAGS and AGENT_FLAGS from the calling wrapper.
 # AI_SYSTEM_PROMPT_FLAG must be set to the agent's system prompt injection flag.
 run_orchestrated_session() {
-    local prompt_content
+    local prompt_content extra_prompt
     prompt_content=$(build_orchestrator_prompt) || { wrapper_log "ERROR" "Failed to build orchestrator prompt."; return 1; }
     if [[ -z "${prompt_content}" ]]; then
         wrapper_log "ERROR" "Prompt is empty."
         return 1
     fi
+    extra_prompt="$(_extra_system_prompt_text)"
+    [[ -z "${extra_prompt}" ]] || prompt_content+=$'\n\n'"${extra_prompt}"
 
-    # Agents whose system-prompt injection isn't a plain `FLAG VALUE` pair
-    # (e.g. Codex: `-c developer_instructions=<TOML string>`) define
-    # _agent_system_prompt_args in their lib; everyone else uses
-    # AI_SYSTEM_PROMPT_FLAG.
-    AI_SYSTEM_PROMPT_ARGS=()
-    if declare -f _agent_system_prompt_args >/dev/null 2>&1; then
-        if ! _agent_system_prompt_args "${prompt_content}"; then
-            wrapper_log "ERROR" "Failed to build system prompt args for ${AI_WRAPPER_AGENT_NAME}."
-            return 1
-        fi
-    elif [[ -n "${AI_SYSTEM_PROMPT_FLAG:-}" ]]; then
-        AI_SYSTEM_PROMPT_ARGS=("${AI_SYSTEM_PROMPT_FLAG}" "${prompt_content}")
-    fi
+    _build_system_prompt_args "${prompt_content}" || return 1
 
     if [[ ${#AI_SYSTEM_PROMPT_ARGS[@]} -eq 0 ]]; then
         # The user explicitly chose orchestrate; silently falling back
@@ -2245,6 +2274,21 @@ run_agent_session() {
     # on an unset array (bash 3.2 errors there).
     local -a resume_args=("${AI_RESUME_ARGS[@]:---resume}")
 
+    # Plugin system prompt text, only for agents that opted in with
+    # AI_SYSTEM_PROMPT_PLAIN=1 (see header); others would get it as a user
+    # message. Appended after the agent flags (and resume args).
+    local extra_prompt
+    local -a extra_args=()
+    extra_prompt="$(_extra_system_prompt_text)"
+    if [[ -n "${extra_prompt}" ]]; then
+        if [[ "${AI_SYSTEM_PROMPT_PLAIN:-0}" == "1" ]]; then
+            _build_system_prompt_args "${extra_prompt}" || return 1
+            extra_args=("${AI_SYSTEM_PROMPT_ARGS[@]+"${AI_SYSTEM_PROMPT_ARGS[@]}"}")
+        else
+            wrapper_log "INFO" "${AI_WRAPPER_AGENT_NAME} has no system prompt flag for plain sessions; skipping _extra_system_prompt text."
+        fi
+    fi
+
     case "${action}" in
         resume)
             # Agents whose session resume requires dynamic resolution or a
@@ -2260,13 +2304,13 @@ run_agent_session() {
             if [[ "${AI_RESUME_ARGS_FIRST:-0}" == "1" ]]; then
                 # Resume is a subcommand (e.g. `codex resume`): it must
                 # precede the agent flags so they parse as its options.
-                run_sandboxed_agent "${AI_AGENT_COMMAND}" -- "${WRAPPER_FLAGS[@]+"${WRAPPER_FLAGS[@]}"}" -- "${resume_args[@]}" "${AGENT_FLAGS[@]+"${AGENT_FLAGS[@]}"}"
+                run_sandboxed_agent "${AI_AGENT_COMMAND}" -- "${WRAPPER_FLAGS[@]+"${WRAPPER_FLAGS[@]}"}" -- "${resume_args[@]}" "${AGENT_FLAGS[@]+"${AGENT_FLAGS[@]}"}" "${extra_args[@]+"${extra_args[@]}"}"
             else
-                run_sandboxed_agent "${AI_AGENT_COMMAND}" -- "${WRAPPER_FLAGS[@]+"${WRAPPER_FLAGS[@]}"}" -- "${AGENT_FLAGS[@]+"${AGENT_FLAGS[@]}"}" "${resume_args[@]}"
+                run_sandboxed_agent "${AI_AGENT_COMMAND}" -- "${WRAPPER_FLAGS[@]+"${WRAPPER_FLAGS[@]}"}" -- "${AGENT_FLAGS[@]+"${AGENT_FLAGS[@]}"}" "${resume_args[@]}" "${extra_args[@]+"${extra_args[@]}"}"
             fi
             ;;
         start)
-            run_sandboxed_agent "${AI_AGENT_COMMAND}" -- "${WRAPPER_FLAGS[@]+"${WRAPPER_FLAGS[@]}"}" -- "${AGENT_FLAGS[@]+"${AGENT_FLAGS[@]}"}"
+            run_sandboxed_agent "${AI_AGENT_COMMAND}" -- "${WRAPPER_FLAGS[@]+"${WRAPPER_FLAGS[@]}"}" -- "${AGENT_FLAGS[@]+"${AGENT_FLAGS[@]}"}" "${extra_args[@]+"${extra_args[@]}"}"
             ;;
         *)
             wrapper_log "ERROR" "Unknown action: ${action} (expected 'start' or 'resume')"

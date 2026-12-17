@@ -11,6 +11,9 @@ AI_WRAPPER_AGENT_ID="agy"
 # Antigravity CLI injects an initial prompt into an interactive session via
 # `--prompt-interactive <prompt>` (`-i`).
 AI_SYSTEM_PROMPT_FLAG="--prompt-interactive"
+# That flag sends a user message, not a system prompt: plain sessions never
+# carry plugin prompt text.
+AI_SYSTEM_PROMPT_PLAIN=0
 # Default resume flags when invoked non-interactively or when continuing the
 # most recent conversation (`--continue`). In interactive mode, choosing
 # `3) Resume from list` invokes `_agent_resume_args()` to present a numbered

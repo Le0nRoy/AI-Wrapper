@@ -725,6 +725,13 @@ particular callback is a zero-behavior-change no-op:
   right before the "Choose an option" prompt.
 - `_extra_menu_dispatch CHOICE` — first shot at unknown menu choices;
   return 0 = handled (re-render), non-zero = invalid-choice fallthrough.
+- `_extra_system_prompt` — called with no args at launch; its stdout is
+  extra system prompt text. Orchestrated sessions get the orchestrator
+  prompt, a blank line, then this text. Plain sessions get it only on
+  agents with a real system prompt flag (Claude `--append-system-prompt`,
+  Codex `developer_instructions`); Antigravity and Copilot skip it, since
+  their flag sends a user message. Empty output or a non-zero exit adds
+  nothing (non-zero logs a WARN; the launch continues).
 
 Opt-in only: the plugin should early-return unless its own opt-in env var
 is set, so merely pointing `AI_WRAPPER_EXTRA_PROFILE` at a plugin doesn't
