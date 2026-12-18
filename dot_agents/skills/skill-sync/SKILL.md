@@ -46,8 +46,8 @@ exists instead of re-onboarding:
              "install_mechanism": "copy-script|symlink|chezmoi|plugin",
              "notes": "hazards: e.g. install script replaces managed copies"}],
   "skills": {"<installed name>": ["<repo path>", "..."]},
-  "routing": ["generic → <public repo>", "company-specific → <company repo>",
-              "mixed → generic base in public repo, full override in company repo"],
+  "routing": ["generic → <public repo>", "company-owned skill → <company repo>",
+              "mixed → generic base in public repo, company additions in the company layer's overlay (appended by a setup_skills.d hook)"],
   "ignore": ["synced/*", "<vendor-installed skill>"]
 }
 ```
@@ -87,7 +87,9 @@ No registry → **Onboarding** first.
 2. Compare each installed skill with the repo copy at
    `origin/<default>` (`git archive origin/<default> <skill path> | tar
    -x -C <tmp>` then `diff -r`, or `git show origin/<default>:<file>`).
-   Ignore marker files and chezmoi prefixes.
+   Ignore marker files and chezmoi prefixes. Text that a
+   `setup_skills.d` overlay hook appended to the end of an installed
+   copy is not drift; never commit it to the generic repo.
 3. Classify:
    - **identical**
    - **installed-ahead** — installed has edits the repo lacks
@@ -124,8 +126,9 @@ first if it is destructive (deletes or overwrites installed copies) and
 name what would be lost.
 
 **untracked** — list them; for each, propose a target from the routing
-rules and ask. Mixed generic/company skills: generic base in the public
-repo, full override in the company repo. Update the registry.
+rules and ask (fixes: the `session-retro` routing rule). Mixed
+generic/company skills: generic base in the public repo, company
+additions in the company layer's overlay. Update the registry.
 
 ## Rules
 

@@ -127,8 +127,9 @@ when it picked memory for a process rule.
   (use a worktree inside the repo if the user's checkout is dirty).
   Never build on a stale local clone. Install the result afterwards.
   `applied-installed` rows go to the source repo the same way.
-- **Repo visibility.** Never put organisation-specific rules into a
-  public repo. Retarget them, or ask.
+- **Repo visibility.** Route each change by the `session-retro` rule
+  (Routing a skill fix); retarget a row that picked the wrong repo, or
+  ask.
 - **Repos you can't reach.** Send the change to the originating
   session, or to the session the user names. Include the root cause,
   the exact change, and "branch from latest origin, wait for the

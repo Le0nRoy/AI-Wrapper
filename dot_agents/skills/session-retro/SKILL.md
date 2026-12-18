@@ -103,10 +103,17 @@ One recommendation **per** §2 bullet. Exactly one of:
 **Skill over memory.** A rule about how work is done (a process, a
 team convention, a tool recipe) goes into a skill, so agents on other
 machines get it too. Save memory only for personal preferences and
-facts about this machine or environment. Check the visibility of the
-target skill's repo: never propose putting organisation-specific rules
-(internal hosts, ticket systems, team names) into a public repo; name
-the private repo instead, or say none exists.
+facts about this machine or environment.
+
+**Routing a skill fix.** Never put organisation-specific rules
+(internal hosts, ticket systems, team names) into a public repo. A
+corporate-agnostic fix goes to the generic skills repo. A corporate
+fix to a generic skill goes to the company layer's appended
+instructions for that skill (an overlay a `setup_skills.d` hook
+appends after every install); a corporate fix to a company-owned skill
+goes to the company skills repo. Take the repo names from the
+`skill-sync` registry (`<agent home>/skill-sync/sources.json`,
+`routing`); if none fits, say so. Name the target in the proposal.
 - **No action** — one-off that does not generalise, OR a user-side
   prompt hygiene issue (missing info was not inferable). State which
   and why.
