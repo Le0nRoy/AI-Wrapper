@@ -182,8 +182,9 @@ The sandbox bounds *writes* — it does not bound *reads* or *network*. Be aware
 - `AI_SANDBOX_ALLOW_AGENTS_SKILLS_RW=1` — bind the shared skill sources
   `~/ai-wrapper/.agents` and `~/.agents` read-write. Off by default (read-only):
   `setup_skills.bash` copies them into every client's skill directory, so a
-  writable copy lets the agent rewrite skills other sessions load. Red
-  banner.
+  writable copy lets the agent rewrite skills other sessions load and plant
+  post-sync hooks (`~/.agents/setup_skills.d/`) that run unsandboxed on the
+  next sync. Red banner.
 - `AI_SANDBOX_SHARED_DIR` — shared AI folder, **on by default**
   (owner-accepted exception). Binds one plain folder read-write in every
   session of every client: `~/.ai-shared`, or the path in
@@ -749,6 +750,18 @@ refresh the copy in place; non-managed entries in destination skill
 directories are left untouched. Each copy is staged and marked before it
 replaces the previous entry, so a failed copy keeps the old one; setup then
 exits nonzero and a rerun completes the sync. `--dry` writes nothing.
+
+Post-sync hooks let downstream layers append their own instructions to the
+installed skills after every sync. Both `setup_skills.bash` (run on every
+`chezmoi apply`) and the wrapper's launch-time auto-sync refresh managed
+copies, which wipes earlier appends, so each sync then runs every executable
+regular file in `~/.agents/setup_skills.d/` in lexical order, passing the
+absolute paths of the skill directories it synced (setup: every client and
+profile directory; launch: the active client's directory). A hook that exits
+nonzero logs a WARN and the next hook runs; the sync result is unaffected.
+Non-executable files are skipped, a missing directory is a no-op, and
+`--dry` runs no hooks. `~/.agents` is read-only inside the sandbox unless
+`AI_SANDBOX_ALLOW_AGENTS_SKILLS_RW=1`.
 
 Run setup with:
 ```sh
