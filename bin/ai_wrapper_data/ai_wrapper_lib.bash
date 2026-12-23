@@ -1272,11 +1272,13 @@ if [[ "${_wrapper_os}" == "Darwin" ]]; then
     _ai_sensitive_workdir_system=", and binding those or a top-level system directory as extra RW/RO dirs; launching from a system directory stays refused on macOS"
     _ai_gitlab_bind_note="RO-binds ~/Library/Application Support/glab-cli"
     _ai_docker_rootless_note=""
+    _ai_gh_bind_note=""
 else
     _ai_sensitive_workdir_extra=""
     _ai_sensitive_workdir_system=", or a top-level system directory, and binding such dirs as extra RW/RO dirs"
     _ai_gitlab_bind_note="RO-binds the XDG glab-cli config paths (~/.config/glab-cli, ~/.local/share/glab-cli)"
     _ai_docker_rootless_note=" Also shares the rootless Docker and Podman sockets (\$XDG_RUNTIME_DIR/docker.sock, \$XDG_RUNTIME_DIR/podman/podman.sock) when they exist."
+    _ai_gh_bind_note=" AND RO-binds the gh config dir (\${GH_CONFIG_DIR:-\${XDG_CONFIG_HOME:-~/.config}/gh}, when it exists), so gh reads its login token from hosts.yml (the agent can read that token; a token gh keeps in the system keyring stays out of reach), and sets gh as git's credential helper for https://github.com"
 fi
 
 # Order here is the display order in both views; categories are
@@ -1311,7 +1313,7 @@ _AI_SETTINGS_LIST=(
     "AI_SANDBOX_PASS_SSH_AGENT|bool|0|red|Share SSH agent + ~/.ssh|Passes SSH_AUTH_SOCK and RO-grants ~/.ssh so agent reads private key files and known_hosts directly. Use when: the agent must use your SSH keys, e.g. git over SSH (also needs unrestricted network), ssh or scp to your hosts, SSH commit signing.|credentials"
     "AI_SANDBOX_PASS_KUBE|bool|0|red|Share Kubernetes context + ~/.kube|Passes KUBECONFIG / KUBE_EDITOR and RO-grants ~/.kube; agent reads cluster certs/tokens and can deploy to your clusters. Also lets the egress proxy reach the kubeconfig server host names when they resolve to private LAN addresses (servers given as IP addresses cannot be allowed by name). Use when: the agent runs kubectl, helm or k9s against your clusters.|credentials"
     "AI_SANDBOX_PASS_AWS|bool|0|red|Share AWS credentials + ~/.aws|Passes all AWS_* env vars and RO-grants ~/.aws — agent has full AWS account access. Use when: the agent runs the aws CLI, terraform or SDK code against your AWS account.|credentials"
-    "AI_SANDBOX_PASS_GH|bool|0|red|Share GitHub token|Passes GITHUB_TOKEN / GH_TOKEN; agent can push to your repos. Use when: the agent uses gh (PRs, issues, releases) or pushes to GitHub over HTTPS.|credentials"
+    "AI_SANDBOX_PASS_GH|bool|0|red|Share GitHub token|Passes GITHUB_TOKEN / GH_TOKEN${_ai_gh_bind_note}; agent can push to your repos. Use when: the agent uses gh (PRs, issues, releases) or pushes to GitHub over HTTPS.|credentials"
     "AI_SANDBOX_PASS_GITLAB|bool|0|red|Share GitLab token + glab config|Passes GITLAB_TOKEN / CI_JOB_TOKEN env vars AND ${_ai_gitlab_bind_note} so glab reads its on-disk token. Agent can push to your repos. Also lets the egress proxy reach the GitLab hosts named by GITLAB_HOST / GL_HOST and glab's config.yml (hosts: and api_host:; gitlab.com excluded) when they resolve to private LAN addresses. Use when: the agent uses glab or pushes to GitLab over HTTPS.|credentials"
     "AI_SANDBOX_MOUNT_ALL_AGENTS|bool|0|red|Mount all other agents (profiles + CLIs)|Also mounts the default profiles of the other installed agents (Claude ~/.claude + ~/.claude.json, Codex ~/.codex, Antigravity ~/.gemini, Copilot ~/.copilot, ~/.config/github-copilot, ~/.local/share/copilot) read-write, and ~/.local/bin read-only when one of their CLIs lives there, so this session can run them. Their logins and session state become readable and writable by the agent; their settings, skills and hooks stay read-only as in their own wrapper. Named account profiles are not mounted; only paths that exist are, nothing is created. Off: only this wrapper's own agent profile is mounted. Use when: the agent should call another agent CLI from inside the session, e.g. claude asking codex or agy for a second opinion.|credentials"
     "AI_SANDBOX_PASS_OPENAI|bool|0|red|Share OpenAI credentials|Passes all OPENAI_* env vars (advanced). Use when: code the agent runs (tests, scripts, evals) calls the OpenAI API with your key.|credentials"
@@ -1325,7 +1327,7 @@ _AI_SETTINGS_LIST=(
     "AI_SANDBOX_PRIVATE_HOSTS|str||yellow|Reach internal hosts by name through the proxy|Space- or comma-separated host suffixes (e.g. corp.example) the egress proxy may connect to when they resolve to private LAN addresses (10/8, 172.16/12, 192.168/16, 100.64/10, fc00::/7); a suffix also covers its subdomains. Loopback and link-local / cloud metadata stay blocked. Anyone who controls DNS for these names can point them at other internal machines. Use when: the agent must reach internal HTTP(S) APIs, package mirrors, artifact registries or docs on private LAN addresses without opening unrestricted network access.|networking"
     "AI_SANDBOX_PASS_DOCKER|bool|0|red|Share Docker client env vars + ~/.docker|Passes DOCKER_HOST, DOCKER_CONFIG, DOCKER_CERT_PATH, DOCKER_BUILDKIT and RO-grants ~/.docker (registry auth tokens). Pair with 'Mount Docker / Colima socket' to actually talk to the daemon. Use when: the docker client needs your DOCKER_HOST, contexts or registry logins, e.g. pulling private images or docker push.|networking"
 )
-unset _ai_sensitive_workdir_extra _ai_sensitive_workdir_system _ai_gitlab_bind_note _ai_docker_rootless_note
+unset _ai_sensitive_workdir_extra _ai_sensitive_workdir_system _ai_gitlab_bind_note _ai_docker_rootless_note _ai_gh_bind_note
 
 # OS-scope filtering: drop catalog rows whose trailing OS_SCOPE field
 # doesn't match the current OS, so a setting with no backend on this OS

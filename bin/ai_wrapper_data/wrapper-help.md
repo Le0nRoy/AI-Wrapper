@@ -439,6 +439,20 @@ Red-banner opt-ins (raw credential material):
 - `AI_SANDBOX_PASS_AWS=1` — pass all `AWS_*` env vars AND RO-grant
   `~/.aws` (shared credentials file).
 - `AI_SANDBOX_PASS_GH=1` — pass `GITHUB_TOKEN`, `GH_TOKEN`.
+<!-- os:linux -->
+  Also RO-binds gh's config dir
+  (`${GH_CONFIG_DIR:-${XDG_CONFIG_HOME:-~/.config}/gh}`: `hosts.yml`,
+  `config.yml`) when it exists, at the path gh looks it up (with
+  `GH_CONFIG_DIR` set inside when that is not `~/.config/gh`), so `gh`
+  works with the host login. The login token in `hosts.yml` becomes
+  readable (not writable) by the agent; a token gh keeps in the system
+  keyring stays out of reach (log in with `gh auth login --insecure-storage`
+  or pass `GH_TOKEN` instead). A dir resolving to a system dir, `$HOME`,
+  a broad root (`~/.config`) or another credential location is skipped
+  with a WARN. git inside gets `gh auth git-credential` as credential
+  helper for `https://github.com` (via `GIT_CONFIG_COUNT`, skipped when
+  `AI_SANDBOX_PASS_ENV` passes `GIT_CONFIG_COUNT`), so HTTPS push works.
+<!-- os:end -->
 - `AI_SANDBOX_PASS_GITLAB=1` — pass `GITLAB_TOKEN`, `CI_JOB_TOKEN`, AND
   RO-bind glab's on-disk config dir so `glab` works even when the env
   vars are unset.
