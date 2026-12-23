@@ -182,8 +182,9 @@ The sandbox bounds *writes* — it does not bound *reads* or *network*. Be aware
 - `AI_SANDBOX_ALLOW_AGENTS_SKILLS_RW=1` — bind the shared skill sources
   `~/ai-wrapper/.agents` and `~/.agents` read-write. Off by default (read-only):
   `setup_skills.bash` copies them into every client's skill directory, so a
-  writable copy lets the agent rewrite skills other sessions load. Red
-  banner.
+  writable copy lets the agent rewrite skills other sessions load and plant
+  post-sync hooks (`~/.agents/setup_skills.d/`) that run unsandboxed on the
+  next sync. Red banner.
 - `AI_SANDBOX_SHARED_DIR` — shared AI folder, **on by default**
   (owner-accepted exception). Binds one plain folder read-write in every
   session of every client: `~/.ai-shared`, or the path in
@@ -438,6 +439,20 @@ Red-banner opt-ins (raw credential material):
 - `AI_SANDBOX_PASS_AWS=1` — pass all `AWS_*` env vars AND RO-grant
   `~/.aws` (shared credentials file).
 - `AI_SANDBOX_PASS_GH=1` — pass `GITHUB_TOKEN`, `GH_TOKEN`.
+<!-- os:linux -->
+  Also RO-binds gh's config dir
+  (`${GH_CONFIG_DIR:-${XDG_CONFIG_HOME:-~/.config}/gh}`: `hosts.yml`,
+  `config.yml`) when it exists, at the path gh looks it up (with
+  `GH_CONFIG_DIR` set inside when that is not `~/.config/gh`), so `gh`
+  works with the host login. The login token in `hosts.yml` becomes
+  readable (not writable) by the agent; a token gh keeps in the system
+  keyring stays out of reach (log in with `gh auth login --insecure-storage`
+  or pass `GH_TOKEN` instead). A dir resolving to a system dir, `$HOME`,
+  a broad root (`~/.config`) or another credential location is skipped
+  with a WARN. git inside gets `gh auth git-credential` as credential
+  helper for `https://github.com` (via `GIT_CONFIG_COUNT`, skipped when
+  `AI_SANDBOX_PASS_ENV` passes `GIT_CONFIG_COUNT`), so HTTPS push works.
+<!-- os:end -->
 - `AI_SANDBOX_PASS_GITLAB=1` — pass `GITLAB_TOKEN`, `CI_JOB_TOKEN`, AND
   RO-bind glab's on-disk config dir so `glab` works even when the env
   vars are unset.
@@ -725,6 +740,13 @@ particular callback is a zero-behavior-change no-op:
   right before the "Choose an option" prompt.
 - `_extra_menu_dispatch CHOICE` — first shot at unknown menu choices;
   return 0 = handled (re-render), non-zero = invalid-choice fallthrough.
+- `_extra_system_prompt` — called with no args at launch; its stdout is
+  extra system prompt text. Orchestrated sessions get the orchestrator
+  prompt, a blank line, then this text. Plain sessions get it only on
+  agents with a real system prompt flag (Claude `--append-system-prompt`,
+  Codex `developer_instructions`); Antigravity and Copilot skip it, since
+  their flag sends a user message. Empty output or a non-zero exit adds
+  nothing (non-zero logs a WARN; the launch continues).
 
 Opt-in only: the plugin should early-return unless its own opt-in env var
 is set, so merely pointing `AI_WRAPPER_EXTRA_PROFILE` at a plugin doesn't
@@ -743,6 +765,18 @@ directories are left untouched. Each copy is staged and marked before it
 replaces the previous entry, so a failed copy keeps the old one; setup then
 exits nonzero and a rerun completes the sync. `--dry` writes nothing.
 
+Post-sync hooks let downstream layers append their own instructions to the
+installed skills after every sync. Both `setup_skills.bash` (run on every
+`chezmoi apply`) and the wrapper's launch-time auto-sync refresh managed
+copies, which wipes earlier appends, so each sync then runs every executable
+regular file in `~/.agents/setup_skills.d/` in lexical order, passing the
+absolute paths of the skill directories it synced (setup: every client and
+profile directory; launch: the active client's directory). A hook that exits
+nonzero logs a WARN and the next hook runs; the sync result is unaffected.
+Non-executable files are skipped, a missing directory is a no-op, and
+`--dry` runs no hooks. `~/.agents` is read-only inside the sandbox unless
+`AI_SANDBOX_ALLOW_AGENTS_SKILLS_RW=1`.
+
 Run setup with:
 ```sh
 ~/ai-wrapper/bin/setup_skills.bash
@@ -750,7 +784,7 @@ Run setup with:
 
 Key skills:
 - `orchestrator-mode` — Delegated investigation, planning, and implementation
-- `retro-aggregate` — Merge saved retros across sessions into one decidable backlog and apply approved changes
+- `retro-aggregate` — Monthly pass over the retro fix ledger: review rows, decide, and apply approved changes
 - `session-retro` — Session analysis and saved retros
 - `skill-sync` — Keep installed skills in sync with their source repos
 - `caveman` — Concise responses without losing technical substance

@@ -81,8 +81,10 @@ registration). Prove the cheap path works before spending N runs on it.
 Put this in every subagent prompt that calls external services or APIs
 (log search, HTTP, gRPC, MCP tools): a call > 30 s is suspicious (log
 it), 60 s is the hard limit (set the tool's timeout). Two breaches on
-the same service → stop using it, check its auth / connectivity, report,
-and use other evidence. Never let a subagent sit on a hung call.
+the same service → stop using it, check its auth / connectivity (run
+the environment's sandbox / infra doctor skill if one exists), report,
+and use other evidence. Stop the step only when it cannot be done
+without that service's data. Never let a subagent sit on a hung call.
 
 ### Secrets and shared-store writes
 
@@ -91,6 +93,12 @@ the consuming process — never print them (composite values like DSNs
 embed passwords). Every write to a shared store (databases, mock
 servers, issue trackers, test tools) is reported with the exact
 payload/statement, created IDs and cleanup status.
+
+A short-lived token the user hands over goes into a 0600 scratchpad file
+and is read as `GH_TOKEN="$(cat <file>)"`, never pasted into prompts.
+Keep it until every forge action still pending in the session (PRs,
+labels, follow-up bumps) is done or it expires, then delete it. Before
+promising to open a PR, check `gh auth status` or the token is present.
 
 ## Deliverable contract
 
@@ -110,6 +118,8 @@ The mission's output goes in the assistant's chat turn:
   orchestrator bookkeeping.
 - A downstream deliverable needs paste-ready formatting for an issue
   tracker field — still chat, user copies from there.
+- A skill the mission runs mandates its own output files (e.g. an
+  analysis report next to the results) — follow that skill.
 
 Do not write `reports/orchestrator-*.md`, `docs/plans/*.md`, or similar
 scratch files.
@@ -157,6 +167,10 @@ Read each report. Cross-reference. If a new question emerges from the
 reports, dispatch one more investigator. Otherwise synthesise in the
 chat turn and stop.
 
+Before relaying a subagent's "not covered" / "gap" / "missing" / "does
+not exist" claim, spot-check it against the artifact with one query or
+read, and say in the report what was checked.
+
 ## Verification defaults
 
 When the mission is "verify fix X" / "check rollout Y":
@@ -189,7 +203,15 @@ go through subagents; its deliverable is still chat text.
 Decompose into tasks. Dispatch one implementer subagent
 (`general-purpose`) per task. Sequence tasks that touch the same file.
 
+Changes requested in one session against the same repo go on **one
+branch and one PR** by default, even when they arrive as separate
+requests; add later requests as new commits on that branch. Ask before
+splitting them into separate branches.
+
 Worktrees are the user's responsibility — do not create or tear down.
+Exception: throwaway worktrees for read-only comparisons (e.g. base vs
+branch A/B runs). Create them, use them, remove them afterwards, and
+report their paths.
 
 Testing, review, documentation: **use whatever the repo's own skills
 define**. Do not hardcode a chain here. If the repo has no test skill
@@ -212,12 +234,6 @@ at the PR view; proactively present and run acceptance branch
 build/deployment verification (`make build-all && make bridge-up`, verify
 `/health` where applicable) prior to final merge to `main`.
 
-## Provider-agnostic memory
-
-Prefer `${HERMES_SECOND_BRAIN_DIR:-$HOME/.hermes/second-brain}` over
-provider-specific memory in every session when reading or persisting
-cross-session facts, decisions, and environment rules.
-
 ## Agent dispatch reference
 
 - `Explore` — read-only research, single or multi-file.
@@ -233,8 +249,10 @@ remote state: `git fetch` first and read `origin/main` (`git show
 origin/main:<path>`, `git grep <pat> origin/main`), or the forge API.
 Put this in every such Explore prompt, and require the report to state
 the ref + SHA it read. If remote access fails (`git fetch` host-key
-error in the sandbox, forge 403, expired auth), the subagent stops and
-reports the failure — it never answers from the local checkout or local
+error in the sandbox, forge 403, expired auth), the subagent first
+retries over HTTPS with the forge CLI as credential helper, or reads
+through the forge API. Only if both fail does it stop and report the
+failure — it never answers from the local checkout or local
 refs, not even as a labelled fallback. The main thread relays the
 blocker to the user with the unblock step (e.g. `! git fetch origin`).
 

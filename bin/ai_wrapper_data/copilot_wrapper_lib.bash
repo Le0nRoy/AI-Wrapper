@@ -8,6 +8,9 @@ AI_WRAPPER_AGENT_NAME="GitHub Copilot CLI"
 AI_AGENT_COMMAND="copilot"
 AI_WRAPPER_AGENT_ID="copilot"
 AI_SYSTEM_PROMPT_FLAG=""
+# --prompt (below) sends a user message, not a system prompt: plain sessions
+# never carry plugin prompt text.
+AI_SYSTEM_PROMPT_PLAIN=0
 AI_RESUME_ARGS=(--resume)
 
 WRAPPER_DATA_DIR="${WRAPPER_DATA_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)}"

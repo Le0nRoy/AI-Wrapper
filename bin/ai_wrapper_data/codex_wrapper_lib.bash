@@ -13,6 +13,9 @@ AI_WRAPPER_AGENT_ID="codex"
 # _agent_system_prompt_args below, which run_orchestrated_session prefers
 # over this flag when defined.
 AI_SYSTEM_PROMPT_FLAG=""
+# developer_instructions is a real system-level prompt: plain sessions may
+# carry plugin prompt text (it then overrides the profile's own value).
+AI_SYSTEM_PROMPT_PLAIN=1
 # `resume` is a subcommand: `codex resume [OPTIONS]`. AI_RESUME_ARGS_FIRST
 # puts it ahead of AGENT_FLAGS so --dangerously-bypass-approvals-and-sandbox
 # parses as a `resume` option (listed in `codex resume --help`).

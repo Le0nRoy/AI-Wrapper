@@ -28,6 +28,12 @@
 #                            the resume argv (for agents whose resume is a
 #                            subcommand, e.g. `codex resume <flags>`).
 #                            Default "0": AGENT_FLAGS first (Claude).
+#   AI_SYSTEM_PROMPT_PLAIN - "1" when the agent's prompt injection (above) is a
+#                            real system / developer prompt, so plain sessions
+#                            may carry a plugin's _extra_system_prompt text.
+#                            Default "0": agents whose flag sends a user
+#                            message (agy --prompt-interactive, copilot
+#                            --prompt) never get it on plain sessions.
 #
 # Optional per-agent hook (define in the agent lib to override the default
 # `AI_SYSTEM_PROMPT_FLAG <prompt>` pair in run_orchestrated_session):
@@ -658,6 +664,15 @@ _wrapper_sync_client_skills() {
             rm -rf "${tmp_stage}" 2>/dev/null || true
         done
     done
+    # Same post-sync hooks as setup_skills.bash: the refresh above wiped any
+    # text a downstream layer appended, so let it re-append. ~/.agents is
+    # read-only in the sandbox unless AI_SANDBOX_ALLOW_AGENTS_SKILLS_RW=1.
+    local hook
+    for hook in "${HOME}/.agents/setup_skills.d"/*; do
+        [[ -f "${hook}" && -x "${hook}" ]] || continue
+        "${hook}" "${skills_dst}" >/dev/null 2>&1 \
+            || echo_log "WARN" "post-sync skill hook ${hook} exited nonzero; continuing"
+    done
     return 0
 }
 
@@ -1257,11 +1272,13 @@ if [[ "${_wrapper_os}" == "Darwin" ]]; then
     _ai_sensitive_workdir_system=", and binding those or a top-level system directory as extra RW/RO dirs; launching from a system directory stays refused on macOS"
     _ai_gitlab_bind_note="RO-binds ~/Library/Application Support/glab-cli"
     _ai_docker_rootless_note=""
+    _ai_gh_bind_note=""
 else
     _ai_sensitive_workdir_extra=""
     _ai_sensitive_workdir_system=", or a top-level system directory, and binding such dirs as extra RW/RO dirs"
     _ai_gitlab_bind_note="RO-binds the XDG glab-cli config paths (~/.config/glab-cli, ~/.local/share/glab-cli)"
     _ai_docker_rootless_note=" Also shares the rootless Docker and Podman sockets (\$XDG_RUNTIME_DIR/docker.sock, \$XDG_RUNTIME_DIR/podman/podman.sock) when they exist."
+    _ai_gh_bind_note=" AND RO-binds the gh config dir (\${GH_CONFIG_DIR:-\${XDG_CONFIG_HOME:-~/.config}/gh}, when it exists), so gh reads its login token from hosts.yml (the agent can read that token; a token gh keeps in the system keyring stays out of reach), and sets gh as git's credential helper for https://github.com"
 fi
 
 # Order here is the display order in both views; categories are
@@ -1285,7 +1302,7 @@ _AI_SETTINGS_LIST=(
     "AI_SANDBOX_ALLOW_SENSITIVE_WORKDIR|bool|0|red|Allow launch from sensitive dirs|Permits launching from \$HOME itself, a dotfile dir directly under \$HOME${_ai_sensitive_workdir_extra}${_ai_sensitive_workdir_system} — the write fence then grants RW there, which likely exposes credentials. Use when: you deliberately let the agent edit your dotfiles or \$HOME itself (e.g. maintaining ~/.config) and accept that write fence.|sensitive"
     "AI_SANDBOX_ALLOW_SETTINGS|bool|0|red|Allow editing client settings and skills|Leaves the client profile's settings, skills, plugins, hooks and prompts writable (advanced: maintaining them from a session). The agent can then change how later sessions, also unsandboxed ones, behave. Off: the ones present at launch are read-only and their directories pinned; controls inside WORKDIR stay editable. Use when: you edit the client's own settings, skills, plugins or hooks from a session (e.g. developing a skill in place) and review the result.|sensitive"
     "AI_SANDBOX_ALLOW_BIN_RW|bool|0|red|Allow writing ~/bin|Binds ~/bin RW instead of read-only. ~/bin is first on the sandbox PATH and on yours, so the agent can plant or replace programs you later run outside the sandbox. Off: ~/bin stays usable (read and run) but not writable. Use when: the task is to add or update your own scripts in ~/bin and you review them before running them.|sensitive|linux"
-    "AI_SANDBOX_ALLOW_AGENTS_SKILLS_RW|bool|0|red|Allow editing the shared agent-skill source|Binds ~/ai-wrapper/.agents and ~/.agents RW instead of read-only. setup_skills copies it into every client's skill dir, so the agent can rewrite skills other clients and sessions load. Off: skills stay readable but not writable. Use when: developing or editing the shared skills themselves from a session.|sensitive"
+    "AI_SANDBOX_ALLOW_AGENTS_SKILLS_RW|bool|0|red|Allow editing the shared agent-skill source|Binds ~/ai-wrapper/.agents and ~/.agents RW instead of read-only. setup_skills copies it into every client's skill dir, so the agent can rewrite skills other clients and sessions load, and plant post-sync hooks (~/.agents/setup_skills.d) that run unsandboxed on the next sync. Off: skills stay readable but not writable. Use when: developing or editing the shared skills themselves from a session.|sensitive"
     "AI_SANDBOX_ALLOW_XDG_RUNTIME_RW|bool|0|red|Share the whole user runtime dir (read-write)|Binds your \$XDG_RUNTIME_DIR (usually /run/user/UID) RW after checking it is your own, non-shared directory. Every socket in it becomes reachable with your user ID — D-Bus session bus, systemd --user, keyring, display and audio servers, SSH/GPG agents, rootless Docker/Podman — whatever the SSH-agent and Docker settings say; what the agent can do depends on each service and may include running programs outside the sandbox. Off: the sandbox gets a private, empty runtime dir with only the sockets you enable. Use when: the agent must reach a session service the named sockets do not cover, e.g. systemctl --user or other D-Bus clients, a GPG agent, the keyring, Wayland or X11 apps, PipeWire audio; prefer the SSH-agent and Docker settings when they suffice.|sensitive|linux"
     "AI_SANDBOX_ALLOW_NESTED_USERNS|bool|0|red|Allow nested user namespaces|Lets the agent create its own user namespaces inside the sandbox (needed by nested bubblewrap/Flatpak, Chromium or Playwright without --no-sandbox, and rootless container engines run inside the sandbox; Docker/Podman through a shared host socket work without it). Use when: the agent runs tools that build their own sandbox or containers inside this one. Needs it: npx playwright test, headless Chrome with its own sandbox, podman run / buildah bud inside the sandbox, bwrap, flatpak run, unshare -Ur. Not needed: docker/podman via the host socket, Chromium --no-sandbox. Each namespace gives the agent namespace-root capabilities and more kernel attack surface. Off: creating a user namespace fails; the launch is refused if bubblewrap cannot enforce that.|sensitive|linux"
     "AI_SANDBOX_ALLOW_TIOCSTI|bool|0|yellow|Allow terminal input injection (TIOCSTI)|Launches without the seccomp filter that blocks ioctl(TIOCSTI) and ioctl(TIOCLINUX). On kernels that still allow TIOCSTI the agent can then type commands into your terminal that run after the session ends. Off: the filter is built with python3 + libseccomp and the launch is refused if it cannot be; the terminal, /dev/tty, resize and Ctrl+C work as usual. Use when: that refusal blocks you: the host lacks python3 or the libseccomp runtime, an unsupported CPU architecture, a bubblewrap too old for --add-seccomp-fd, or the kernel rejects the filter. Usually harmless where sysctl dev.tty.legacy_tiocsti=0 (Linux 6.2+ then refuses TIOCSTI to unprivileged processes).|sensitive|linux"
@@ -1296,7 +1313,7 @@ _AI_SETTINGS_LIST=(
     "AI_SANDBOX_PASS_SSH_AGENT|bool|0|red|Share SSH agent + ~/.ssh|Passes SSH_AUTH_SOCK and RO-grants ~/.ssh so agent reads private key files and known_hosts directly. Use when: the agent must use your SSH keys, e.g. git over SSH (also needs unrestricted network), ssh or scp to your hosts, SSH commit signing.|credentials"
     "AI_SANDBOX_PASS_KUBE|bool|0|red|Share Kubernetes context + ~/.kube|Passes KUBECONFIG / KUBE_EDITOR and RO-grants ~/.kube; agent reads cluster certs/tokens and can deploy to your clusters. Also lets the egress proxy reach the kubeconfig server host names when they resolve to private LAN addresses (servers given as IP addresses cannot be allowed by name). Use when: the agent runs kubectl, helm or k9s against your clusters.|credentials"
     "AI_SANDBOX_PASS_AWS|bool|0|red|Share AWS credentials + ~/.aws|Passes all AWS_* env vars and RO-grants ~/.aws — agent has full AWS account access. Use when: the agent runs the aws CLI, terraform or SDK code against your AWS account.|credentials"
-    "AI_SANDBOX_PASS_GH|bool|0|red|Share GitHub token|Passes GITHUB_TOKEN / GH_TOKEN; agent can push to your repos. Use when: the agent uses gh (PRs, issues, releases) or pushes to GitHub over HTTPS.|credentials"
+    "AI_SANDBOX_PASS_GH|bool|0|red|Share GitHub token|Passes GITHUB_TOKEN / GH_TOKEN${_ai_gh_bind_note}; agent can push to your repos. Use when: the agent uses gh (PRs, issues, releases) or pushes to GitHub over HTTPS.|credentials"
     "AI_SANDBOX_PASS_GITLAB|bool|0|red|Share GitLab token + glab config|Passes GITLAB_TOKEN / CI_JOB_TOKEN env vars AND ${_ai_gitlab_bind_note} so glab reads its on-disk token. Agent can push to your repos. Also lets the egress proxy reach the GitLab hosts named by GITLAB_HOST / GL_HOST and glab's config.yml (hosts: and api_host:; gitlab.com excluded) when they resolve to private LAN addresses. Use when: the agent uses glab or pushes to GitLab over HTTPS.|credentials"
     "AI_SANDBOX_MOUNT_ALL_AGENTS|bool|0|red|Mount all other agents (profiles + CLIs)|Also mounts the default profiles of the other installed agents (Claude ~/.claude + ~/.claude.json, Codex ~/.codex, Antigravity ~/.gemini, Copilot ~/.copilot, ~/.config/github-copilot, ~/.local/share/copilot) read-write, and ~/.local/bin read-only when one of their CLIs lives there, so this session can run them. Their logins and session state become readable and writable by the agent; their settings, skills and hooks stay read-only as in their own wrapper. Named account profiles are not mounted; only paths that exist are, nothing is created. Off: only this wrapper's own agent profile is mounted. Use when: the agent should call another agent CLI from inside the session, e.g. claude asking codex or agy for a second opinion.|credentials"
     "AI_SANDBOX_PASS_OPENAI|bool|0|red|Share OpenAI credentials|Passes all OPENAI_* env vars (advanced). Use when: code the agent runs (tests, scripts, evals) calls the OpenAI API with your key.|credentials"
@@ -1310,7 +1327,7 @@ _AI_SETTINGS_LIST=(
     "AI_SANDBOX_PRIVATE_HOSTS|str||yellow|Reach internal hosts by name through the proxy|Space- or comma-separated host suffixes (e.g. corp.example) the egress proxy may connect to when they resolve to private LAN addresses (10/8, 172.16/12, 192.168/16, 100.64/10, fc00::/7); a suffix also covers its subdomains. Loopback and link-local / cloud metadata stay blocked. Anyone who controls DNS for these names can point them at other internal machines. Use when: the agent must reach internal HTTP(S) APIs, package mirrors, artifact registries or docs on private LAN addresses without opening unrestricted network access.|networking"
     "AI_SANDBOX_PASS_DOCKER|bool|0|red|Share Docker client env vars + ~/.docker|Passes DOCKER_HOST, DOCKER_CONFIG, DOCKER_CERT_PATH, DOCKER_BUILDKIT and RO-grants ~/.docker (registry auth tokens). Pair with 'Mount Docker / Colima socket' to actually talk to the daemon. Use when: the docker client needs your DOCKER_HOST, contexts or registry logins, e.g. pulling private images or docker push.|networking"
 )
-unset _ai_sensitive_workdir_extra _ai_sensitive_workdir_system _ai_gitlab_bind_note _ai_docker_rootless_note
+unset _ai_sensitive_workdir_extra _ai_sensitive_workdir_system _ai_gitlab_bind_note _ai_docker_rootless_note _ai_gh_bind_note
 
 # OS-scope filtering: drop catalog rows whose trailing OS_SCOPE field
 # doesn't match the current OS, so a setting with no backend on this OS
@@ -2201,29 +2218,52 @@ build_orchestrator_prompt() {
     cat "${ORCHESTRATOR_PROMPT}"
 }
 
+# Plugin hook `_extra_system_prompt` (AI_WRAPPER_EXTRA_PROFILE): when
+# defined it is called with no args and its stdout is printed here as extra
+# system prompt text. A non-zero exit logs a WARN and yields no text, so a
+# broken plugin never blocks the launch. Every launch is sandboxed, so there
+# is no unsandboxed path to skip.
+_extra_system_prompt_text() {
+    declare -F _extra_system_prompt >/dev/null 2>&1 || return 0
+    local text
+    if ! text="$(_extra_system_prompt)"; then
+        wrapper_log "WARN" "_extra_system_prompt failed; launching without extra system prompt text."
+        return 0
+    fi
+    printf '%s' "${text}"
+}
+
+# Set the global array AI_SYSTEM_PROMPT_ARGS to the argv words that inject
+# PROMPT for this agent (empty when the agent has no injection mechanism).
+# Agents whose system-prompt injection isn't a plain `FLAG VALUE` pair
+# (e.g. Codex: `-c developer_instructions=<TOML string>`) define
+# _agent_system_prompt_args in their lib; everyone else uses
+# AI_SYSTEM_PROMPT_FLAG.
+_build_system_prompt_args() {
+    AI_SYSTEM_PROMPT_ARGS=()
+    if declare -f _agent_system_prompt_args >/dev/null 2>&1; then
+        if ! _agent_system_prompt_args "${1}"; then
+            wrapper_log "ERROR" "Failed to build system prompt args for ${AI_WRAPPER_AGENT_NAME}."
+            return 1
+        fi
+    elif [[ -n "${AI_SYSTEM_PROMPT_FLAG:-}" ]]; then
+        AI_SYSTEM_PROMPT_ARGS=("${AI_SYSTEM_PROMPT_FLAG}" "${1}")
+    fi
+}
+
 # Run an orchestrated session. Uses WRAPPER_FLAGS and AGENT_FLAGS from the calling wrapper.
 # AI_SYSTEM_PROMPT_FLAG must be set to the agent's system prompt injection flag.
 run_orchestrated_session() {
-    local prompt_content
+    local prompt_content extra_prompt
     prompt_content=$(build_orchestrator_prompt) || { wrapper_log "ERROR" "Failed to build orchestrator prompt."; return 1; }
     if [[ -z "${prompt_content}" ]]; then
         wrapper_log "ERROR" "Prompt is empty."
         return 1
     fi
+    extra_prompt="$(_extra_system_prompt_text)"
+    [[ -z "${extra_prompt}" ]] || prompt_content+=$'\n\n'"${extra_prompt}"
 
-    # Agents whose system-prompt injection isn't a plain `FLAG VALUE` pair
-    # (e.g. Codex: `-c developer_instructions=<TOML string>`) define
-    # _agent_system_prompt_args in their lib; everyone else uses
-    # AI_SYSTEM_PROMPT_FLAG.
-    AI_SYSTEM_PROMPT_ARGS=()
-    if declare -f _agent_system_prompt_args >/dev/null 2>&1; then
-        if ! _agent_system_prompt_args "${prompt_content}"; then
-            wrapper_log "ERROR" "Failed to build system prompt args for ${AI_WRAPPER_AGENT_NAME}."
-            return 1
-        fi
-    elif [[ -n "${AI_SYSTEM_PROMPT_FLAG:-}" ]]; then
-        AI_SYSTEM_PROMPT_ARGS=("${AI_SYSTEM_PROMPT_FLAG}" "${prompt_content}")
-    fi
+    _build_system_prompt_args "${prompt_content}" || return 1
 
     if [[ ${#AI_SYSTEM_PROMPT_ARGS[@]} -eq 0 ]]; then
         # The user explicitly chose orchestrate; silently falling back
@@ -2245,6 +2285,21 @@ run_agent_session() {
     # on an unset array (bash 3.2 errors there).
     local -a resume_args=("${AI_RESUME_ARGS[@]:---resume}")
 
+    # Plugin system prompt text, only for agents that opted in with
+    # AI_SYSTEM_PROMPT_PLAIN=1 (see header); others would get it as a user
+    # message. Appended after the agent flags (and resume args).
+    local extra_prompt
+    local -a extra_args=()
+    extra_prompt="$(_extra_system_prompt_text)"
+    if [[ -n "${extra_prompt}" ]]; then
+        if [[ "${AI_SYSTEM_PROMPT_PLAIN:-0}" == "1" ]]; then
+            _build_system_prompt_args "${extra_prompt}" || return 1
+            extra_args=("${AI_SYSTEM_PROMPT_ARGS[@]+"${AI_SYSTEM_PROMPT_ARGS[@]}"}")
+        else
+            wrapper_log "INFO" "${AI_WRAPPER_AGENT_NAME} has no system prompt flag for plain sessions; skipping _extra_system_prompt text."
+        fi
+    fi
+
     case "${action}" in
         resume)
             # Agents whose session resume requires dynamic resolution or a
@@ -2260,13 +2315,13 @@ run_agent_session() {
             if [[ "${AI_RESUME_ARGS_FIRST:-0}" == "1" ]]; then
                 # Resume is a subcommand (e.g. `codex resume`): it must
                 # precede the agent flags so they parse as its options.
-                run_sandboxed_agent "${AI_AGENT_COMMAND}" -- "${WRAPPER_FLAGS[@]+"${WRAPPER_FLAGS[@]}"}" -- "${resume_args[@]}" "${AGENT_FLAGS[@]+"${AGENT_FLAGS[@]}"}"
+                run_sandboxed_agent "${AI_AGENT_COMMAND}" -- "${WRAPPER_FLAGS[@]+"${WRAPPER_FLAGS[@]}"}" -- "${resume_args[@]}" "${AGENT_FLAGS[@]+"${AGENT_FLAGS[@]}"}" "${extra_args[@]+"${extra_args[@]}"}"
             else
-                run_sandboxed_agent "${AI_AGENT_COMMAND}" -- "${WRAPPER_FLAGS[@]+"${WRAPPER_FLAGS[@]}"}" -- "${AGENT_FLAGS[@]+"${AGENT_FLAGS[@]}"}" "${resume_args[@]}"
+                run_sandboxed_agent "${AI_AGENT_COMMAND}" -- "${WRAPPER_FLAGS[@]+"${WRAPPER_FLAGS[@]}"}" -- "${AGENT_FLAGS[@]+"${AGENT_FLAGS[@]}"}" "${resume_args[@]}" "${extra_args[@]+"${extra_args[@]}"}"
             fi
             ;;
         start)
-            run_sandboxed_agent "${AI_AGENT_COMMAND}" -- "${WRAPPER_FLAGS[@]+"${WRAPPER_FLAGS[@]}"}" -- "${AGENT_FLAGS[@]+"${AGENT_FLAGS[@]}"}"
+            run_sandboxed_agent "${AI_AGENT_COMMAND}" -- "${WRAPPER_FLAGS[@]+"${WRAPPER_FLAGS[@]}"}" -- "${AGENT_FLAGS[@]+"${AGENT_FLAGS[@]}"}" "${extra_args[@]+"${extra_args[@]}"}"
             ;;
         *)
             wrapper_log "ERROR" "Unknown action: ${action} (expected 'start' or 'resume')"

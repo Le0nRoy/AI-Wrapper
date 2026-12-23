@@ -283,6 +283,39 @@ for mode in rsync norsync; do
     checks=$((checks + 5))
 done
 
+# Post-sync hooks: executable files in ~/.agents/setup_skills.d run in lexical
+# order with every synced skill dir; a failing hook warns without failing the
+# sync, non-executable files never run, and a rerun refreshes the managed
+# copy so an appending hook leaves exactly one overlay.
+home="$(new_case hooks)"
+hooks="${home}/.agents/setup_skills.d"
+mkdir -p "${hooks}" "${home}/.claude-work"
+cat >"${hooks}/10-append" <<'HOOK'
+#!/bin/sh
+printf '%s\n' "$@" >>"${HOME}/hook-args"
+for dir in "$@"; do echo "OVERLAY" >>"${dir}/caveman/SKILL.md"; done
+HOOK
+printf '#!/bin/sh\necho fail >>"${HOME}/hook-order"\nexit 3\n' >"${hooks}/20-fail"
+printf '#!/bin/sh\necho after >>"${HOME}/hook-order"\n' >"${hooks}/30-after"
+printf '#!/bin/sh\ntouch "${HOME}/noexec-ran"\n' >"${hooks}/15-noexec"
+chmod +x "${hooks}/10-append" "${hooks}/20-fail" "${hooks}/30-after"
+for run in 1 2; do
+    setup_out="$(HOME="${home}" "${BASH}" "${SETUP}" 2>&1)" || fail "hook run ${run}: setup failed despite only a hook failing: ${setup_out}"
+done
+expected_args=""
+for destination in .claude/skills .codex/skills .gemini/config/skills .copilot/skills .claude-work/skills; do
+    expected_args+="${home}/${destination}"$'\n'
+done
+[[ "$(cat "${home}/hook-args")" == "${expected_args}${expected_args%$'\n'}" ]] \
+    || fail "hook args wrong: $(cat "${home}/hook-args")"
+[[ "${setup_out}" == *"WARN"*"20-fail"* ]] || fail "failing hook not warned: ${setup_out}"
+[[ "$(cat "${home}/hook-order")" == $'fail\nafter\nfail\nafter' ]] || fail "hook after a failing one did not run"
+[[ -e "${home}/noexec-ran" ]] && fail "non-executable hook ran"
+[[ "$(grep -c OVERLAY "${home}/.claude/skills/caveman/SKILL.md")" == 1 ]] || fail "overlay not exactly once after rerun"
+HOME="${home}" "${BASH}" "${SETUP}" --dry >/dev/null || fail "dry run with hooks failed"
+[[ "$(grep -c . "${home}/hook-order")" == 4 ]] || fail "dry run executed hooks"
+checks=$((checks + 7))
+
 # Relative links: every local Markdown link in a shared skill must resolve to a
 # committed file, and that companion file must reach each managed copy.
 link_re='\]\(([^)#[:space:]]+)'
@@ -328,6 +361,10 @@ done
     echo "user-loses" > "${HOME}/.agents/skills/precedence-skill/SKILL.md"
     mkdir -p "${HOME}/.claude/skills/unmanaged"
     echo "keep" > "${HOME}/.claude/skills/unmanaged/SKILL.md"
+    mkdir -p "${HOME}/.agents/setup_skills.d"
+    printf '#!/bin/sh\nprintf "%%s\\n" "$@" >>"${HOME}/hook-args"\n' >"${HOME}/.agents/setup_skills.d/10-log"
+    printf '#!/bin/sh\nexit 1\n' >"${HOME}/.agents/setup_skills.d/20-fail"
+    chmod +x "${HOME}/.agents/setup_skills.d/10-log" "${HOME}/.agents/setup_skills.d/20-fail"
     WRAPPER_DATA_DIR="${REPO_ROOT}/bin/ai_wrapper_data"
     # shellcheck source=../bin/ai_agent_universal_wrapper.bash
     source "${REPO_ROOT}/bin/ai_agent_universal_wrapper.bash"
@@ -350,7 +387,10 @@ done
         [[ "${WRAPPER_FLAGS[*]}" == *"--ro-bind ${HOME}/${dir}"* ]] || fail "missing --ro-bind for ${dir}"
     done
     [[ "$(cat "${HOME}/.claude/skills/unmanaged/SKILL.md")" == "keep" ]] || fail "unmanaged skill clobbered"
+    for dir in ".claude/skills" ".codex/skills" ".copilot/skills" ".gemini/config/skills"; do
+        grep -q "/${dir}\$" "${HOME}/hook-args" || fail "launch auto-sync did not run hooks for ${dir}"
+    done
 ) || exit 1
-checks=$((checks + 21))
+checks=$((checks + 25))
 
 echo "${checks} skill destination checks passed"

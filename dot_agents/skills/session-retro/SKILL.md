@@ -8,8 +8,9 @@ description: >
   request additional analysis), and notable patterns. For each "didn't
   go well" item, proposes a concrete fix — new skill, update to an
   existing skill, or a memory to save. Saves each report under
-  $AI_SHARED_DIR/retros/ when set (else <agent home>/retros/); does not
-  modify skills or memory itself.
+  $AI_SHARED_DIR/retros/ when set (else <agent home>/retros/) and counts
+  recurring fixes in a cross-session ledger (<agent home>/retros/);
+  never modifies skills or memory without the user's yes.
   Cross-session aggregation is the separate `retro-aggregate` skill.
   Trigger: /session-retro, "do a retro", "session retro", "retro this
   session", "retro the <topic> part".
@@ -97,19 +98,22 @@ One recommendation **per** §2 bullet. Exactly one of:
 - **Update skill** — `<skill-name>` · what to add or change · which
   section of the SKILL.md · the skill's source repo, if known.
 - **Save memory** — type (user / feedback / project / reference) ·
-  one-line content · why. Prefer the provider-agnostic `second-brain`
-  at `${HERMES_SECOND_BRAIN_DIR:-$HOME/.hermes/second-brain}`
-  (`RULES.md` / `INDEX.md`) over provider-specific memory (`MEMORY.md`)
-  in every session.
+  one-line content · why.
 
 **Skill over memory.** A rule about how work is done (a process, a
 team convention, a tool recipe) goes into a skill, so agents on other
 machines get it too. Save memory only for personal preferences and
-facts about this machine or environment (routed to `second-brain` by
-default rather than provider-locked `MEMORY.md`). Check the visibility of the
-target skill's repo: never propose putting organisation-specific rules
-(internal hosts, ticket systems, team names) into a public repo; name
-the private repo instead, or say none exists.
+facts about this machine or environment.
+
+**Routing a skill fix.** Never put organisation-specific rules
+(internal hosts, ticket systems, team names) into a public repo. A
+corporate-agnostic fix goes to the generic skills repo. A corporate
+fix to a generic skill goes to the company layer's appended
+instructions for that skill (an overlay a `setup_skills.d` hook
+appends after every install); a corporate fix to a company-owned skill
+goes to the company skills repo. Take the repo names from the
+`skill-sync` registry (`<agent home>/skill-sync/sources.json`,
+`routing`); if none fits, say so. Name the target in the proposal.
 - **No action** — one-off that does not generalise, OR a user-side
   prompt hygiene issue (missing info was not inferable). State which
   and why.
@@ -119,7 +123,8 @@ session: name the user intervention behind it (the `problem`).
 
 Recommendations are proposals. This skill does not create or edit
 skills or write memory — the user picks which recommendations to
-execute and invokes the follow-up work separately.
+execute and invokes the follow-up work separately. The one exception is
+hot-applying a `ready` ledger row on the user's yes (see Ledger).
 
 ## Saving the Report
 
@@ -154,12 +159,75 @@ proposals:
     problem: <one line: the user intervention behind it>
     severity: H|M|L
     status: proposed   # proposed | applied | skipped | rejected
-# aggregated: <YYYY-MM-DD>  -- added by retro-aggregate, never by this skill
+    ledger_id: <ledger row ID> | [<ID>, ...]   # optional; absent in older files
+    # a list when one proposal maps to several ledger rows
+# aggregated: <YYYY-MM-DD>  -- set by retro-aggregate only on retros it
+#   backfills into the ledger, never by this skill; retros counted here
+#   don't need it
 ---
 ```
 
 Do not ask for a session id. When the user later decides on or applies
 a proposal in this session, update its `status` in the file.
+
+## Ledger
+
+`<agent home>/retros/ledger.md` counts each fix across sessions (columns
+after agent-rsi). Local only; one table. If missing, create it as:
+
+```markdown
+# Retro fix ledger
+
+<!-- Maintained by session-retro. Re-read right before every write.
+Type: skill-update | new-skill | memory. Target: skill or memory name.
+Sev: highest H/M/L seen. Count: distinct sessions. Score: sum over
+distinct sessions of H=3 M=2 L=1. Evidence: retro files / session ids,
+newest first, short. Status: open | ready | applied-installed |
+committed | rejected | stale | retired <date>: <reason>.
+Helped / Misled: sessions where the applied change helped / misfired. -->
+
+| ID | Type | Target | Root cause | Change | Sev | Count | Score | Last seen | Evidence | Status | Helped | Misled |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| ledger-git-staging | memory | session-retro ledger | Ledger is local only: no history, no sync. Review ~1 month after creation | If the ledger process has proven itself, decide whether to move the ledger into a private git repo | L | 0 | 0 | <creation date> | bootstrap | open | 0 | 0 |
+```
+
+After saving the report, re-read the ledger (other sessions write to
+it), then:
+
+1. **Count.** For each recommendation that is not "No action", find the
+   row with the same root cause and target, judged by meaning. Match →
+   unless this session's id or retro file is already in `Evidence`, add
+   it, bump `Count`, add its weight to `Score`, raise `Sev`, set
+   `Last seen`; a `stale` row reopens. No match → new row (stable kebab
+   `ID`, `Count` 1, `Score` = its weight). Write the `ID` as the
+   proposal's `ledger_id` in the saved report (a list of IDs when the
+   proposal maps to several rows).
+2. **Score applied rows.** When an `applied-installed` / `committed`
+   row's change visibly helped this session (rule followed, problem
+   avoided) or misled it (rule misfired, caused a correction), bump
+   `Helped` or `Misled` and cite the turn in `Evidence`. Flag the row
+   for revert review when `Misled` ≥ `Helped` + 2.
+3. **Ready.** A row becomes `ready` at `Score` ≥ 10 or `Count` ≥ 3. For
+   each `ready` row, ask the user whether to hot-apply it to the
+   installed skill now; never apply without a yes. First check the
+   target for installed-vs-source drift with `skill-sync` status mode;
+   if `skill-sync` has no registry yet, diff the installed skill directly
+   against its source repo copy (default branch, or the branch it was
+   installed from) instead of starting onboarding mid-retro. If any skill
+   has drifted, propose a branch for the drifted skills
+   (`skill-sync` sync mode) before applying. After applying set
+   `applied-installed`; set `committed` once the change is in the
+   source repo. A no-for-good sets `rejected`.
+4. **Stale.** `open` / `ready` rows with no new session in 60 days
+   become `stale`. Never delete rows; `rejected`, `retired` and `stale`
+   rows stay as history.
+
+When the user marks something "for retro" mid-session, apply step 1 to
+the ledger right away, with the session id as evidence.
+
+End the printed report (and the saved one) with a short **Ledger**
+section: each row touched as `ID — Count / Score — Status`, then any
+`ready` rows and rows flagged for revert review.
 
 ## Analysis Approach
 
@@ -206,8 +274,9 @@ Read the whole session (or the named slice) before writing anything.
 
 ## What This Skill Does Not Do
 
-- No skill edits, no commits, no memory writes; the only files it
-  writes are retro reports (see "Saving the Report").
+- No commits, no memory writes, and no skill edits except a ledger
+  hot-apply the user approved; otherwise it writes only retro reports
+  (see "Saving the Report") and the ledger.
 - No further codebase investigation — works from the transcript.
-- No cross-session work — that is `retro-aggregate`.
+- No cross-session work beyond the ledger — that is `retro-aggregate`.
 - Does not chain into skill creation. The user does that afterward.

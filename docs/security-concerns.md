@@ -1081,6 +1081,44 @@ the latest `origin/<default>`.
   `--setenv AI_SHARED_DIR`, nothing when off, launch without bind or
   variable when the folder is unsafe).
 
+### S-τ — gh config dir read-only with `AI_SANDBOX_PASS_GH` (OPT-IN, 2026-12, Linux)
+
+**Need.** `AI_SANDBOX_PASS_GH` passed only `GITHUB_TOKEN` / `GH_TOKEN`.
+A host that logs in with `gh auth login` keeps the token in gh's config
+dir (`hosts.yml`), not in the environment, so inside the sandbox `gh`
+reported "not logged into any GitHub hosts" and git had no credential
+helper (the host `~/.gitconfig` is not mounted).
+
+**Change (Linux).** With the setting on, `_sandbox_gh_config_dir`
+resolves `${GH_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/gh}` on the
+host and, when it is an existing directory, `--ro-bind`s it at the path
+gh looks up; `GH_CONFIG_DIR` is set inside when that path is not
+`~/.config/gh` (the sandbox gets no `XDG_CONFIG_HOME`). Missing: no bind,
+nothing created. Refused with a WARN (no bind, launch continues): a dir
+resolving to a system dir, `$HOME` or an ancestor of it, a broad root
+(`~/.config`, `~/.local`, ...) or another credential location
+(`_wrapper_home_location_denied`, e.g. `GH_CONFIG_DIR=~/.ssh`). git gets
+`credential.https://github.com.helper=!gh auth git-credential` through
+`GIT_CONFIG_COUNT` / `GIT_CONFIG_KEY_0` / `GIT_CONFIG_VALUE_0`, unless
+`AI_SANDBOX_PASS_ENV` passes `GIT_CONFIG_COUNT` itself.
+
+**Residual.**
+- The token in `hosts.yml` is readable by the agent (read-only: it
+  cannot change the host login), with the same reach as the env tokens:
+  push, PRs, releases, anything its scopes allow. Network egress still
+  goes through the proxy.
+- A token gh keeps in the system keyring stays unreachable (the keyring
+  socket is not shared); use `gh auth login --insecure-storage` or pass
+  `GH_TOKEN`.
+- Env tokens are still passed with `--setenv`, so they appear in the
+  `bwrap` command line (`/proc/PID/cmdline`) for the session's lifetime;
+  the config-dir path avoids that.
+- macOS does not bind the gh config dir (the Seatbelt profile has no
+  rule for it); only the env tokens are passed there.
+- Tests: `tests/test_linux_host_binds.bash` (bind present, absent when
+  off or missing, `GH_CONFIG_DIR` relocation, refused locations, git
+  helper and its `AI_SANDBOX_PASS_ENV` opt-out).
+
 ## Local bugs / brittleness
 
 ### B-α — `mkdir -p ~/.claude` follows symlinks (RESOLVED, 2026-05-24, WS3)

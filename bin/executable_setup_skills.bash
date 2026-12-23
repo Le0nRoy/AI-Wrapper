@@ -16,6 +16,15 @@
 #   ./setup_skills.bash            # copy missing skills, refresh managed ones
 #   ./setup_skills.bash --force    # also overwrite foreign symlinks / dirs
 #   ./setup_skills.bash --dry      # show what would happen, change nothing
+#
+# Post-sync hooks: after every destination is synced, each executable
+# regular file in ~/.agents/setup_skills.d/ runs in lexical order with the
+# absolute paths of the skill dirs synced in this run as arguments. Downstream
+# layers use this to append their own instructions to installed skills after
+# every sync (chezmoi apply and wrapper-launch auto-sync both refresh managed
+# copies, wiping earlier appends). A failing hook prints a WARN and the next
+# one runs; it never changes this script's exit status. Non-executable files
+# are skipped; a missing directory is a no-op; --dry runs no hooks.
 
 set -u -o pipefail
 
@@ -56,6 +65,7 @@ RETIRED_SKILLS=(
     writing-plans
 )
 RETIRED_ARCHIVE="${HOME}/ai-wrapper/.retired-skills"
+HOOKS_DIR="${HOME}/.agents/setup_skills.d"
 
 print_help() {
     cat <<'EOF'
@@ -66,6 +76,11 @@ included. A marker file (.setup_skills_managed)
 inside each copy records its source path so future runs can refresh the copy
 in place without clobbering user-managed directories. Retired shared skills
 and their managed copies are moved to ~/ai-wrapper/.retired-skills/.
+
+After the sync, every executable regular file in ~/.agents/setup_skills.d/
+runs in lexical order with the synced skill dirs as arguments, so downstream
+layers can append their own instructions to the installed skills. A failing
+hook only prints a WARN; --dry runs no hooks.
 
 Usage:
   ./setup_skills.bash            # copy missing skills, refresh managed ones
@@ -192,6 +207,7 @@ skipped=0
 retired=0
 retire_failed=0
 copy_failed=0
+synced_dsts=()
 
 # Managed copies record the source path, so check them before the source
 # itself is moved away.
@@ -230,6 +246,7 @@ for skills_dst in "${SKILLS_DSTS[@]}"; do
         copy_failed=$((copy_failed + 1))
         continue
     fi
+    synced_dsts+=("${skills_dst}")
 
     for skills_src_root in "${SKILLS_SRCS[@]}"; do
     for skill_path in "${skills_src_root}"/*/; do
@@ -287,6 +304,20 @@ for skills_dst in "${SKILLS_DSTS[@]}"; do
     done
     done
 done
+
+# Post-sync hooks (see header). The glob expands in lexical order.
+if [[ -d "${HOOKS_DIR}" && ${#synced_dsts[@]} -gt 0 ]]; then
+    for hook in "${HOOKS_DIR}"/*; do
+        [[ -f "${hook}" && -x "${hook}" ]] || continue
+        if [[ "${dry}" -eq 1 ]]; then
+            echo "HOOK    ${hook} (dry run, not executed)"
+            continue
+        fi
+        echo "HOOK    ${hook}"
+        "${hook}" "${synced_dsts[@]}" \
+            || echo "WARN    post-sync hook ${hook} exited nonzero; continuing" >&2
+    done
+fi
 
 echo ""
 echo "Copied: ${copied}, Updated: ${updated}, Replaced: ${replaced}, Skipped: ${skipped}, Retired: ${retired}, Failed: ${copy_failed}"

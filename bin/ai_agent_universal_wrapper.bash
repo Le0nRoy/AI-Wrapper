@@ -376,6 +376,38 @@ _sandbox_glab_config_files() {
     return 0
 }
 
+# Prints the gh config dir the Linux AI_SANDBOX_PASS_GH bind covers, as gh
+# finds it (${GH_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/gh}), then
+# its resolved path, one per line; returns 1 (prints nothing) when it is
+# not an existing directory. hosts.yml in it holds the gh login token
+# unless gh keeps that in the system keyring. Refuses (WARN, returns 1) a
+# dir that is a system root, $HOME, an ancestor of $HOME, a broad root
+# such as ~/.config, or another credential location (~/.ssh, ...): the
+# bind must not grow into more than gh's own config. Args: AGENT_NAME
+_sandbox_gh_config_dir() {
+    local agent_name="${1}" dir resolved home location
+    dir="${GH_CONFIG_DIR:-${XDG_CONFIG_HOME:-${HOME}/.config}/gh}"
+    dir="${dir%/}"
+    [[ "${dir}" == /* && -d "${dir}" ]] || return 1
+    resolved="$(_realpath "${dir}")" || return 1
+    [[ -d "${resolved}" ]] || return 1
+    home="$(_realpath "${HOME}")" || home="${HOME%/}"
+    home="${home%/}"
+    if _sandbox_sensitive_dir_kind "${resolved}" "${home}" | grep -qx 'system\|home' \
+            || [[ "${home}" == "${resolved}"/* ]]; then
+        echo_log "WARNING" "[${agent_name}] Not binding gh config dir ${dir}: it resolves to ${resolved}, a system dir, \$HOME or above it."
+        return 1
+    fi
+    if declare -F _wrapper_home_location_denied >/dev/null \
+            && location="$(_wrapper_home_location_denied "${resolved}" "${home}")" \
+            && [[ "${location}" != "denied .config/gh" ]]; then
+        echo_log "WARNING" "[${agent_name}] Not binding gh config dir ${dir}: it resolves to ${resolved} (${location#* }), more than gh's own config."
+        return 1
+    fi
+    printf '%s\n%s\n' "${dir}" "${resolved}"
+    return 0
+}
+
 # Prints the GitLab hosts in a glab config.yml: the keys of the top-level
 # `hosts:` map (any consistent indent) and each host's `api_host:` value.
 # Best effort, plain awk: anchors, flow maps and multi-line keys are not
@@ -1308,9 +1340,30 @@ _run_sandboxed_agent_linux() {
 
     # Pass through GitHub token env vars if opted in. Mirrors macOS's
     # AI_SANDBOX_PASS_GH handling (macos_sandbox_exec.bash, PASS_GH block).
+    # Linux also RO-binds gh's config dir (hosts.yml, config.yml) when it
+    # exists, so gh inside finds the login it keeps there; the bind lands at
+    # the path gh looks up, with GH_CONFIG_DIR set when that is not
+    # ~/.config/gh (the sandbox gets no XDG_CONFIG_HOME). A token gh keeps in
+    # the system keyring stays unreachable. git gets gh as its credential
+    # helper for github.com through GIT_CONFIG_COUNT (the host ~/.gitconfig
+    # is not mounted), unless AI_SANDBOX_PASS_ENV passes its own
+    # GIT_CONFIG_COUNT.
     if [[ "${pass_gh}" == "1" ]]; then
         [[ -n "${GITHUB_TOKEN:-}" ]] && bwrap_args+=(--setenv GITHUB_TOKEN "${GITHUB_TOKEN}")
         [[ -n "${GH_TOKEN:-}" ]]     && bwrap_args+=(--setenv GH_TOKEN "${GH_TOKEN}")
+        local gh_config_paths="" gh_config_dir gh_config_src
+        if gh_config_paths="$(_sandbox_gh_config_dir "${agent_name}")"; then
+            gh_config_dir="${gh_config_paths%%$'\n'*}"
+            gh_config_src="${gh_config_paths#*$'\n'}"
+            bwrap_args+=(--ro-bind "${gh_config_src}" "${gh_config_dir}")
+            [[ "${gh_config_dir}" != "${HOME_DIR%/}/.config/gh" ]] \
+                && bwrap_args+=(--setenv GH_CONFIG_DIR "${gh_config_dir}")
+            if [[ ",${pass_env_list// /}," != *",GIT_CONFIG_COUNT,"* ]]; then
+                bwrap_args+=(--setenv GIT_CONFIG_COUNT 1
+                    --setenv GIT_CONFIG_KEY_0 "credential.https://github.com.helper"
+                    --setenv GIT_CONFIG_VALUE_0 "!gh auth git-credential")
+            fi
+        fi
     fi
 
     # Pass through GitLab token env vars and RO-bind glab's on-disk config if

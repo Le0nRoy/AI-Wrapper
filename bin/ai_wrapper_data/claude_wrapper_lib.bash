@@ -13,6 +13,8 @@ AI_WRAPPER_AGENT_NAME="Claude CLI"
 AI_AGENT_COMMAND="claude"
 AI_WRAPPER_AGENT_ID="claude"
 AI_SYSTEM_PROMPT_FLAG="--append-system-prompt"
+# A real system prompt flag: plain sessions may carry plugin prompt text.
+AI_SYSTEM_PROMPT_PLAIN=1
 
 # Declared (empty) so the shared lib's `${AI_RESUME_ARGS[@]:---resume}` fallback
 # triggers cleanly on bash 3.2 under `set -u`. The lib treats an empty array

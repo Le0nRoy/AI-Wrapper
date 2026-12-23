@@ -59,6 +59,10 @@ source "$(dirname "${BASH_SOURCE[0]}")/ai_wrapper_data/claude_wrapper_lib.bash"
 #   _extra_menu_options       — print extra menu options (echo … >/dev/tty).
 #   _extra_menu_dispatch      — handle an unknown choice; return 0 = handled
 #                               (menu re-renders), non-zero = fall through.
+#   _extra_system_prompt      — print extra system prompt text (no args);
+#                               appended to the orchestrator prompt, and
+#                               injected on plain sessions for agents with
+#                               AI_SYSTEM_PROMPT_PLAIN=1. Non-zero = none.
 # See also: docs/wrapper-help.md § "Extensions via AI_WRAPPER_EXTRA_PROFILE".
 # Zero behavior change when the env var is unset. Auditable at
 # `env | grep AI_WRAPPER`.
