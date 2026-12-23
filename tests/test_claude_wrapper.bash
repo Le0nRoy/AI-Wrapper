@@ -152,6 +152,7 @@ echo "-- _extra_system_prompt plugin hook reaches the agent argv"
 # "PLUGIN TEXT". Each call sources its agent lib in a fresh subshell.
 _hook_argv() {
     (
+        # shellcheck disable=SC1090  # agent lib chosen by the caller
         source "${REPO_ROOT}/bin/ai_wrapper_data/${1}_wrapper_lib.bash"
         run_sandboxed_agent() { printf '%s\n' "$@"; }
         _extra_system_prompt() { printf 'PLUGIN TEXT\n'; }
@@ -177,6 +178,7 @@ assert_eq "$(_hook_argv claude resume)" \
     "claude plain resume: hook text after --resume"
 assert_eq "$(_hook_argv agy start)" "agy${NL}--${NL}--${NL}--flag" \
     "agy plain start: hook text skipped (--prompt-interactive is a user message)"
+# shellcheck disable=SC2034  # WRAPPER_FLAGS/AGENT_FLAGS are read by run_agent_session
 out="$(
     source "${REPO_ROOT}/bin/ai_wrapper_data/claude_wrapper_lib.bash"
     run_sandboxed_agent() { printf '%s\n' "$@"; }
